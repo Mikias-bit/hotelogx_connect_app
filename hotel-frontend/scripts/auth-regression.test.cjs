@@ -23,6 +23,37 @@ function load(file, globals, modules = {}) {
   return context.exports;
 }
 
+test('invitation acceptance establishes the Identity cookie before hotel admission', async () => {
+  const document = { cookie: '' }; let admitted = false;
+  const sdk = {
+    acceptInvite: async () => ({ email: 'manager@example.com' }),
+    login: async (email, password) => {
+      assert.equal(email, 'manager@example.com'); assert.equal(password, 'test-password-only');
+      document.cookie = 'nf_jwt=test-identity-token';
+    },
+    getUser: async () => { assert.ok(document.cookie); },
+    refreshSession: async () => null,
+  };
+  const identity = load('identity.ts', { document, fetch: async (url, options) => {
+    assert.equal(url, 'https://backend.example/api/auth/identity');
+    assert.equal(options.headers.Authorization, 'Bearer test-identity-token');
+    admitted = true;
+    return { ok: true, json: async () => ({ data: { token: 'app-token', user: { id: 'manager' } } }) };
+  } }, { './api': { API_BASE_URL: 'https://backend.example/api' }, '@netlify/identity': sdk });
+  assert.equal((await identity.acceptHotelInvite('invite-token', 'test-password-only')).token, 'app-token');
+  assert.equal(admitted, true);
+});
+
+test('rejected invitations do not proceed to login or hotel admission', async () => {
+  const identity = load('identity.ts', {}, {
+    './api': {}, '@netlify/identity': {
+      acceptInvite: async () => { throw new Error('User not found'); },
+      login: async () => assert.fail('Must not login after rejected invitation'),
+    },
+  });
+  await assert.rejects(identity.acceptHotelInvite('invalid', 'test-password-only'), /Netlify could not accept this invitation/);
+});
+
 test('guest handoff errors keep the conversation open; task completion creates no simulated guest reply', async () => {
   class Store { constructor(value) { this.state = value; } setState(fn) { this.state = fn(this.state); } }
   const f = fixture(); let mayResolve = false;
@@ -94,13 +125,15 @@ test('rejected session clears cached identity and reports that sign-in is needed
   assert.equal(f.localStorage.getItem('token'), null); assert.equal(f.localStorage.getItem('hotelogx.session.v1'), null); assert.ok(expired);
 });
 
-test('new hotel registration is public and surfaces duplicate-account errors', async () => {
+test('public access requests do not expose the removed registration API', async () => {
   const f = fixture();
   const { api } = load('api.ts', { ...f, fetch: async (url, options) => {
     assert.equal(options.headers.Authorization, undefined);
-    return { ok: false, status: 409, json: async () => ({ message: 'Email already registered. Please sign in.' }) };
+    assert.ok(url.endsWith('/auth/request-access'));
+    return { ok: true, status: 202, json: async () => ({ data: { received: true } }) };
   } });
-  await assert.rejects(api.registerHotel({ email: 'manager@example.com' }), /already registered/);
+  assert.equal(api.registerHotel, undefined);
+  assert.equal((await api.requestAccess({ name: 'Manager', hotelName: 'Hotel', email: 'manager@example.com' })).received, true);
 });
 
 test('late unauthorized request cannot erase a newly signed-in session', async () => {

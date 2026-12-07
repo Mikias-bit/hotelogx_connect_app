@@ -626,17 +626,17 @@ model Subscription {
   id                     String    @id @default(uuid())
   hotelId                String    @unique
   plan                   String    @default("pro")
-  status                 String    @default("Active")
+  status                 String    @default("Not configured")
   billingCycle           String    @default("monthly")
-  rooms                  Int       @default(48)
+  rooms                  Int       @default(0)
   pricePerRoom           Float     @default(7.0)
-  seatsUsed              Int       @default(4)
-  startedOn              String    @default("14 Aug 2025")
-  renewsOn               String    @default("14 Aug 2026")
-  paymentBrand           String?   @default("Visa")
-  paymentLast4           String?   @default("4417")
-  paymentExpiry          String?   @default("09/28")
-  paymentHolder          String?   @default("Hotel Mercier BV")
+  seatsUsed              Int       @default(0)
+  startedOn              String    @default("")
+  renewsOn               String    @default("")
+  paymentBrand           String?
+  paymentLast4           String?
+  paymentExpiry          String?
+  paymentHolder          String?
   provider               String?   @default("none")
   providerCustomerId     String?
   providerSubscriptionId String?

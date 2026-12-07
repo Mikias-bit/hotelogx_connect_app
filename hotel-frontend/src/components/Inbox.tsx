@@ -637,49 +637,12 @@ export function Inbox({ variant, staffName, initialFilter = "All" }: { variant: 
       );
     }
 
-    return (
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <Button variant="outline" size="sm" icon={ArrowLeft} onClick={() => setSelectedId(null)}>
-            All conversations
-          </Button>
-          <div className="flex items-center gap-2">
-            <Badge tone={statusTone(selected.aiStatus)} dot>
-              {aiStatusLabel[selected.aiStatus]}
-            </Badge>
-            <Badge tone="mute">{stageLabel[selected.stage]}</Badge>
-          </div>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr] lg:items-start">
-          <div className="flex max-h-[calc(100dvh-13rem)] min-h-0 flex-col overflow-hidden rounded-card border border-line bg-paper/40">
-            <div className="border-b border-line bg-surface px-4 py-3">
-              <p className="text-[14px] font-semibold text-ink">{selected.subject}</p>
-              <p className="tnum mt-0.5 flex items-center gap-2 font-mono text-[11px] text-ink-4">
-                <ChannelMark channel={selected.primaryChannel} withLabel />
-                <span className="font-sans">· {selected.guest?.name ?? "Guest"}</span>
-                {selected.guest?.room && <span>· room {selected.guest.room}</span>}
-              </p>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <Thread key={selected.id} conversation={selected} unreadStartId={unreadStartId} />
-            </div>
-            <Composer key={selected.id} conversation={selected} staffName={staffName} onCreateTask={() => setComposerOpen(true)} />
-          </div>
-
-          <aside className="rounded-card border border-line bg-surface p-4 lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto">
-            <GuestContext conversation={selected} staffName={staffName} onCreateTask={() => setComposerOpen(true)} />
-          </aside>
-        </div>
-        {taskComposer}
-      </div>
-    );
   }
 
-  /* Front Office: conversation first, supporting context on demand. */
+  /* Shared conversation view: supporting context on demand. */
   return (
-    <div className={cn("grid h-[calc(100dvh-5.5rem)] min-h-0 min-w-0 gap-3", expanded && selected ? "grid-cols-1" : "lg:grid-cols-[280px_minmax(0,1fr)]")}>
-      <section aria-label="Conversation list" className={cn("min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-line bg-surface", selected ? (expanded ? "hidden" : "hidden lg:flex") : "flex")}>
+    <div className={cn("grid h-[calc(100dvh-5.5rem)] min-h-0 min-w-0 gap-3", (variant === "manager" || expanded) && selected ? "grid-cols-1" : "lg:grid-cols-[280px_minmax(0,1fr)]")}>
+      <section aria-label="Conversation list" className={cn("min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-line bg-surface", selected ? (variant === "manager" || expanded ? "hidden" : "hidden lg:flex") : "flex")}>
         <div className="shrink-0 border-b border-line px-3 py-3">
           <label className="block text-xs font-medium text-ink-3">Conversations
             <select className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" value={filter} onChange={e => setFilter(e.target.value as Filter)}>
@@ -698,8 +661,8 @@ export function Inbox({ variant, staffName, initialFilter = "All" }: { variant: 
         <section aria-label="Selected conversation" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-line bg-paper/40">
           <div className="shrink-0 border-b border-line bg-surface px-4 py-3">
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="quiet" icon={ArrowLeft} className="lg:hidden" onClick={() => { setSelectedId(null); setExpanded(false); }}>Back to conversations</Button>
-              <Button size="sm" variant="quiet" icon={expanded ? Minimize2 : Maximize2} className="hidden lg:inline-flex" aria-pressed={expanded} onClick={() => { setExpanded(!expanded); setContextPanel(null); }}>{expanded ? 'Show conversation list' : 'Expand conversation'}</Button>
+              <Button size="sm" variant="quiet" icon={ArrowLeft} className={variant === "manager" ? undefined : "lg:hidden"} onClick={() => { setSelectedId(null); setExpanded(false); }}>Back to conversations</Button>
+              <Button size="sm" variant="quiet" icon={expanded ? Minimize2 : Maximize2} className={variant === "manager" ? "hidden" : "hidden lg:inline-flex"} aria-pressed={expanded} onClick={() => { setExpanded(!expanded); setContextPanel(null); }}>{expanded ? 'Show conversation list' : 'Expand conversation'}</Button>
               <div className="ml-auto flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" icon={UserRound} aria-haspopup="dialog" onClick={() => setContextPanel('guest')}>Guest details{selected.guestFollowUpPending || selected.reservationRequestPending ? ' ? Review needed' : ''}</Button>
                 <Button size="sm" variant="outline" icon={Sparkles} aria-haspopup="dialog" onClick={() => setContextPanel('ai')}>AI suggestions</Button>

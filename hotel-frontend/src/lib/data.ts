@@ -167,13 +167,13 @@ export const planTiers: PlanTier[] = [
 
 export const subscription: Subscription = {
   plan: "professional",
-  status: "Active",
+  status: "Not configured",
   billingCycle: "monthly",
-  rooms: 48,
-  startedOn: "14 Feb 2026",
-  renewsOn: "14 Sep 2026",
-  seatsUsed: 5,
-  paymentMethod: { brand: "Visa", last4: "4417", expiry: "09/28", holder: "Hotel Mercier BV" },
+  rooms: 0,
+  startedOn: "",
+  renewsOn: "",
+  seatsUsed: 0,
+  paymentMethod: { brand: "", last4: "", expiry: "", holder: "" },
   usage: { conversations: 0, aiReplies: 0, whatsappMessages: 0, upsellRevenue: 0 },
 };
 

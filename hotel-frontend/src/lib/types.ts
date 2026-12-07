@@ -365,7 +365,7 @@ export interface PlanTier {
 
 export interface Subscription {
   plan: PlanKey;
-  status: "Active" | "Trialing" | "Past Due" | "Cancelled";
+  status: "Active" | "Trialing" | "Past Due" | "Cancelled" | "Not configured";
   billingCycle: "monthly" | "yearly";
   rooms: number;
   startedOn: string;

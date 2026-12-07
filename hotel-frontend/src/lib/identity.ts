@@ -31,7 +31,21 @@ export async function identityLogin(email: string, password: string) {
   return exchangeIdentitySession();
 }
 export async function acceptHotelInvite(token: string, password: string) {
-  await (await import('@netlify/identity')).acceptInvite(token, password);
+  const sdk = await import('@netlify/identity');
+  let user;
+  try {
+    user = await sdk.acceptInvite(token, password);
+  } catch {
+    throw new Error('Netlify could not accept this invitation. Open the latest invitation for this email on the correct Hotelogx site. If it still fails, ask your administrator to check the Identity user and resend the invitation. If you already set your password successfully, use Sign in instead.');
+  }
+  // Identity 2.0.1 acceptInvite does not write nf_jwt. Its getUser clears
+  // a session without that cookie, so establish it through login first.
+  try {
+    if (!user.email) throw new Error('Accepted Identity user has no email');
+    await sdk.login(user.email, password);
+  } catch {
+    throw new Error('Your invitation was accepted, but automatic sign-in failed. Use Sign in with the invited email and the password you just set.');
+  }
   return exchangeIdentitySession();
 }
 export async function identityLogout() { await (await import('@netlify/identity')).logout(); }

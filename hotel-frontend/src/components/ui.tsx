@@ -191,8 +191,8 @@ export function StatCard({
         onClick && "cursor-pointer transition-colors hover:border-ink-4",
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-[12px] font-medium text-ink-3">{label}</p>
+      <div className="flex min-h-9 items-start justify-between gap-2">
+        <p className="text-[12px] leading-[18px] font-medium text-ink-3">{label}</p>
         {Icon && <Icon className={cn("size-4 shrink-0", toneText[tone])} />}
       </div>
       <p className={cn("tnum mt-2 font-display text-[30px] leading-none font-medium", emphasis ? "text-urgent" : "text-ink")}>

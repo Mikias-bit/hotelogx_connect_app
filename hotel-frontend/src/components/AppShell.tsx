@@ -96,7 +96,7 @@ export function AppShell({
     if (session.ready && user?.id) api.getAccessManagementPermission().then(result => { if (active) setOperatorAccess(result?.allowed === true); }).catch(() => {});
     return () => { active = false; };
   }, [session.ready, user?.id]);
-  const conversationPage = pathname.startsWith('/front-office/conversations');
+  const conversationPage = pathname.startsWith('/front-office/conversations') || pathname.startsWith('/manager/conversations');
   const [expandedNav, setExpandedNav] = useState(false);
   const compactNav = conversationPage && !expandedNav;
   const [drawer, setDrawer] = useState<null | "activity" | "whatsapp">(null);

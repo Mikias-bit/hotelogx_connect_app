@@ -1087,7 +1087,6 @@ function BillingPanel() {
   const subscription = useApp((s) => s.subscription);
   const invoices = useApp((s) => s.invoices);
   const profile = useApp((s) => s.hotelProfile);
-  const knowledge = useApp((s) => s.knowledge);
 
   const current = planTiers.find((t) => t.key === subscription.plan) ?? planTiers[1];
   const rooms = subscription.rooms;
@@ -1095,15 +1094,11 @@ function BillingPanel() {
   const total = planPrice(current.pricePerRoom, rooms, cycle);
   const seatLimit = current.seats;
   const seatPct = seatLimit ? Math.min(100, Math.round((subscription.seatsUsed / seatLimit) * 100)) : 0;
-  const aiShare = subscription.usage.conversations
-    ? Math.round((subscription.usage.aiReplies / subscription.usage.conversations) * 100)
-    : 0;
-
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
   const [cardHolder, setCardHolder] = useState(subscription.paymentMethod.holder || profile.legalName || profile.name);
   const [cardBrand, setCardBrand] = useState(subscription.paymentMethod.brand || "Visa");
-  const [cardLast4, setCardLast4] = useState(subscription.paymentMethod.last4 || "4417");
-  const [cardExpiry, setCardExpiry] = useState(subscription.paymentMethod.expiry || "09/28");
+  const [cardLast4, setCardLast4] = useState(subscription.paymentMethod.last4 || "");
+  const [cardExpiry, setCardExpiry] = useState(subscription.paymentMethod.expiry || "");
 
   const saveCard = () => {
     const updatedPayment = {
@@ -1187,6 +1182,21 @@ Thank you for using Hotelogx One.
     toast("Invoices exported", "good", "CSV downloaded to your device");
   };
 
+  if (subscription.status === "Not configured") {
+    return (
+      <div className="space-y-4">
+        <Card><SectionTitle title="Subscription & Billing" hint="No billing subscription is configured. Real subscription, payment and invoice details will appear once billing is set up." /></Card>
+        <Card>
+          <Eyebrow>Billing contact</Eyebrow>
+          <KeyValue label="Entity" value={profile.legalName || "Not provided"} />
+          <KeyValue label="VAT" value={profile.vatNumber || "Not provided"} />
+          <KeyValue label="Invoices to" value={profile.email || "Not provided"} />
+          <p className="mt-2 text-sm text-ink-3">These details come from Hotel Profile.</p>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
@@ -1253,33 +1263,7 @@ Thank you for using Hotelogx One.
             </div>
           </Card>
 
-          <Card pad={false}>
-            <div className="border-b border-line px-4 py-3">
-              <p className="text-[13.5px] font-medium text-ink">This billing period</p>
-              <p className="text-[11.5px] text-ink-4">14 Aug — 13 Sep 2026 · nothing here is metered, it is included</p>
-            </div>
-            <div className="grid divide-y divide-line-soft sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-              {[
-                { label: "Conversations", value: subscription.usage.conversations.toLocaleString("en-IE") },
-                { label: "AI replies", value: subscription.usage.aiReplies.toLocaleString("en-IE"), hint: `${aiShare}% of conversations` },
-                { label: "WhatsApp messages", value: subscription.usage.whatsappMessages.toLocaleString("en-IE") },
-                { label: "Upsell revenue", value: money(subscription.usage.upsellRevenue), hint: "attributed to the AI" },
-              ].map((u) => (
-                <div key={u.label} className="px-4 py-3">
-                  <Eyebrow>{u.label}</Eyebrow>
-                  <p className="tnum mt-1 font-display text-[19px] leading-none font-medium text-ink">{u.value}</p>
-                  {u.hint && <p className="mt-1 text-[11px] text-ink-4">{u.hint}</p>}
-                </div>
-              ))}
-            </div>
-            <div className="border-t border-line px-4 py-3">
-              <p className="flex items-start gap-1.5 text-[11.5px] leading-snug text-ink-4">
-                <Sparkles className="mt-px size-3.5 shrink-0 text-ai" />
-                Your plan is priced per room, not per message — a busy month costs the same as a quiet one. Knowledge sources
-                indexed: {knowledge.filter((k) => k.aiReady).length} of {current.knowledgeDocs ?? "unlimited"}.
-              </p>
-            </div>
-          </Card>
+          <Card><SectionTitle title="Billing usage" hint="Billing-period usage reporting is not connected yet." /></Card>
 
           <Card pad={false}>
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
@@ -1288,6 +1272,7 @@ Thank you for using Hotelogx One.
                 Export all
               </Button>
             </div>
+            {invoices.length === 0 && <p className="p-4 text-sm text-ink-3">No invoices yet.</p>}
             <ul>
               {invoices.map((inv) => (
                 <li key={inv.id} className="flex flex-wrap items-center gap-3 border-b border-line-soft px-4 py-2.5 last:border-b-0">
@@ -1325,12 +1310,12 @@ Thank you for using Hotelogx One.
               variant="outline"
               className="mt-2.5 w-full"
               icon={Pencil}
-              onClick={() => setIsCardModalOpen(true)}
+              disabled
             >
               Update card
             </Button>
             <p className="mt-2.5 text-[11.5px] leading-snug text-ink-4">
-              Card details are held by our payment provider. Hotelogx never stores them.
+              Online payment-method management is not connected yet.
             </p>
           </Card>
 
