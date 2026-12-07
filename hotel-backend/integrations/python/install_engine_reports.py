@@ -74,4 +74,5 @@ if "get_vip_data(self, target_date: date = None, *, strict=False)" not in s:
     s = s.replace('logger.warning("Failed to enrich VIP guest names: %s", e)', 'logger.warning("Failed to enrich VIP guest names: %s", e)\n            if strict:\n                raise')
     s = s.replace('exclude_reservation_ids=[r.get("Id") for r in arrivals if r.get("Id")],', 'exclude_reservation_ids=[r.get("Id") for r in arrivals if r.get("Id")],\n            strict=strict,')
     p.write_text(s, encoding="utf-8")
+shutil.copy2(Path(__file__).with_name("connect_nightly.py"), root / "services/connect_nightly.py")
 print("Installed report publishing and strict report checks; no production workflows executed.")

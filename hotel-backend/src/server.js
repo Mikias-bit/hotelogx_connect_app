@@ -20,7 +20,13 @@ async function startServer() {
     let mailboxPollInterval = null;
     let upsellInterval = null;
     let checkinInterval = null;
+    let reportingInterval = null;
     if (process.env.NODE_ENV !== 'test') {
+      const { reconcileHotelReporting } = await import('./modules/reports/engineRuntime.js');
+      const reportTick = () => reconcileHotelReporting().catch(() => console.warn('[Reporting] Provisioning retry delayed'));
+      reportingInterval = setInterval(reportTick, 5 * 60000);
+      reportingInterval.unref?.();
+      void reportTick();
       const { checkinAutomation } = await import('./modules/pms/checkinRuntime.js');
       const checkinTick = () => checkinAutomation.run().catch(() => console.warn('[Check-in invitations] Worker failed; queued work retained'));
       checkinInterval = setInterval(checkinTick, 60000);
@@ -55,6 +61,7 @@ async function startServer() {
       if (mailboxPollInterval) clearInterval(mailboxPollInterval);
       if (upsellInterval) clearInterval(upsellInterval);
       if (checkinInterval) clearInterval(checkinInterval);
+      if (reportingInterval) clearInterval(reportingInterval);
       server.close(async () => {
         await prisma.$disconnect();
         console.log('🔌 Database disconnected cleanly.');

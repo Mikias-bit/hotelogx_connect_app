@@ -1,3 +1,4 @@
+import { provisionHotelReporting } from '../reports/engineRuntime.js';
 import { invalidateRoomReadiness, operationsLock } from '../rooms/readinessService.js';
 import { encryptToken, decryptToken } from '../../utils/tokenCrypto.js';
 import { bulkUpsert } from '../../utils/bulkUpsert.js';
@@ -133,6 +134,9 @@ export const pmsService = {
       }).catch(() => {});
     } catch { }
 
+    // PMS validation is complete; reporting setup retries independently on failure.
+    await provisionHotelReporting(targetHotelId);
+
     return {
       success: true,
       status: 'connected',
@@ -170,6 +174,9 @@ export const pmsService = {
         lastError: null,
       },
     });
+
+    await prisma.dailyReportSource.updateMany({ where: { hotelId: targetHotelId }, data: { enabled: false } });
+    await provisionHotelReporting(targetHotelId);
 
     try {
       const currentHotel = await prisma.hotel.findUnique({ where: { id: targetHotelId } });

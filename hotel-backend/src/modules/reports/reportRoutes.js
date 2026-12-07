@@ -1,3 +1,5 @@
+import { GoogleOidcVerifier } from '../email/gmail/GoogleOidcVerifier.js';
+import { automaticReportingEnabled, reconcileHotelReporting } from './engineRuntime.js';
 import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import { prisma } from '../../config/database.js';
@@ -5,7 +7,7 @@ import { authenticate } from '../../middlewares/auth.js';
 import { successResponse, errorResponse } from '../../utils/response.js';
 import { allowedKinds, hash, ingestReports, readReports, reviewItem } from './reportService.js';
 import { realtimeService } from '../../services/realtimeService.js';
-export function reportRouter({ db = prisma, auth = authenticate, broadcast = (...args) => realtimeService.broadcastToHotel(...args) } = {}) {
+export function reportRouter({ db = prisma, auth = authenticate, broadcast = (...args) => realtimeService.broadcastToHotel(...args), oidc = new GoogleOidcVerifier(), reconcile = reconcileHotelReporting, env = process.env } = {}) {
   const router = Router();
   const run = fn => async (req, res) => {
     try { await fn(req, res); } catch (err) {
@@ -24,6 +26,16 @@ export function reportRouter({ db = prisma, auth = authenticate, broadcast = (..
     broadcast(source.hotelId, 'reports:updated', { refresh: true });
     return successResponse(res, result);
   }));
+  router.post('/provision', async (req, res) => {
+    try {
+      await oidc.verifyAuthorizationHeader(req.headers.authorization, {
+        audience: env.REPORT_ENGINE_WORKER_AUDIENCE,
+        serviceAccountEmail: env.REPORT_ENGINE_WORKER_SERVICE_ACCOUNT,
+      });
+    } catch { return errorResponse(res, 'Reporting worker identity not authorized', 401); }
+    try { await reconcile(); return successResponse(res, { accepted: true }); }
+    catch { return errorResponse(res, 'Reporting provisioning will retry', 503); }
+  });
   router.use(auth);
   router.use((req, res, next) => {
     if (!req.user?.hotelId || !allowedKinds(req.user.role).length) return errorResponse(res, 'Daily report access denied', 403);
@@ -37,11 +49,14 @@ export function reportRouter({ db = prisma, auth = authenticate, broadcast = (..
   }));
   router.get('/source', run(async (req, res) => {
     if (req.user.role !== 'manager') return errorResponse(res, 'Manager access required', 403);
-    const source = await db.dailyReportSource.findUnique({ where: { hotelId: req.user.hotelId }, select: { engineHotelId: true, enabled: true, updatedAt: true } });
-    return successResponse(res, source || { enabled: false });
+    const source = await db.dailyReportSource.findUnique({ where: { hotelId: req.user.hotelId }, select: { engineHotelId: true, enabled: true, updatedAt: true, automatic: true, provisioningStatus: true } });
+    const integration = await db.pmsIntegration.findUnique({ where: { hotelId: req.user.hotelId }, select: { status: true } });
+    const latest = await db.dailyReport.findFirst({ where: { hotelId: req.user.hotelId }, orderBy: { receivedAt: 'desc' }, select: { receivedAt: true, status: true } });
+    return successResponse(res, { ...source, enabled: source?.enabled || false, automatic: automaticReportingEnabled(), pmsConnected: integration?.status === 'connected', lastReceivedAt: latest?.receivedAt || null, lastReportStatus: latest?.status || null });
   }));
   router.post('/source', run(async (req, res) => {
     if (req.user.role !== 'manager') return errorResponse(res, 'Manager access required', 403);
+    if (automaticReportingEnabled()) return errorResponse(res, 'Reporting is managed automatically through your PMS connection', 409);
     const engineHotelId = req.body.engineHotelId;
     if (typeof engineHotelId !== 'string' || !/^[a-zA-Z0-9_-]{1,120}$/.test(engineHotelId)) return errorResponse(res, 'Enter a valid engine hotel ID', 400);
     const token = `hxr_${randomBytes(32).toString('hex')}`;

@@ -61,7 +61,22 @@ export function DailyReports() {
   </div>;
 }
 export function ReportSource() {
-  const [engineHotelId, setEngineHotelId] = useState(''), [configured, setConfigured] = useState(false), [token, setToken] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { let active = true; api.getReportSource().then(source => { if (active) { setEngineHotelId(source?.engineHotelId || ''); setConfigured(Boolean(source?.enabled)); } }).catch(err => { if (active) setError(err.message); }); return () => { active = false; }; }, []);
-  return <Card><details><summary className="cursor-pointer font-semibold">Connect reporting engine</summary><p className="my-2 text-sm">Use the hotel ID configured in the Python engine. Creating a new key revokes the previous key for this hotel.</p><input aria-label="Engine hotel ID" placeholder="Engine hotel ID" value={engineHotelId} onChange={e => setEngineHotelId(e.target.value)} className="rounded border p-2" /><Button disabled={busy || !engineHotelId} onClick={async () => { setBusy(true); setError(''); try { const result = await api.createReportSource(engineHotelId); setToken(result.token); setConfigured(true); } catch (err) { setError(err instanceof Error ? err.message : 'Connection failed'); } finally { setBusy(false); } }}>{configured ? 'Replace engine key' : 'Create engine key'}</Button>{token && <div className="mt-3"><p>Save this key in the engine Secret Manager configuration. It is shown only once.</p><input aria-label="Engine access key" type="password" readOnly value={token} className="w-full rounded border p-2" /><Button onClick={() => void navigator.clipboard.writeText(token)}>Copy key</Button></div>}{error && <p role="alert" className="text-red-700">{error}</p>}</details></Card>;
+  const [source, setSource] = useState<{ enabled: boolean; automatic: boolean; pmsConnected: boolean; provisioningStatus?: string; lastReceivedAt?: string; lastReportStatus?: string } | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    const load = () => api.getReportSource().then(value => { if (active) { setSource(value); setError(''); } }).catch(() => { if (active) setError('Reporting status is temporarily unavailable.'); });
+    void load();
+    const timer = setInterval(() => void load(), 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+  const status = !source ? 'Checking connection' : !source.pmsConnected ? 'Connect Mews to enable reporting' : source.provisioningStatus === 'retrying' ? 'Connection setup retrying' : source.enabled ? 'Connected' : source.automatic ? 'Connection setup in progress' : 'Awaiting reporting service setup';
+  return <Card>
+    <h3 className="font-semibold">Automatic reports</h3>
+    <p className="mt-2 text-sm">{status}</p>
+    <p className="mt-2 text-sm text-ink-3">Your Mews connection is used to set up nightly reporting. Housekeeping, VIP and departure balance reports appear here after the engine sends them.</p>
+    {source?.lastReceivedAt && <p className="mt-2 text-sm">Last report received: {new Date(source.lastReceivedAt).toLocaleString()}{source.lastReportStatus === 'failed' ? ' ? generation failed; check the report for the last available results.' : ''}</p>}
+    {source?.enabled && !source.lastReceivedAt && <p className="mt-2 text-sm text-ink-3">Waiting for the first report.</p>}
+    {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+  </Card>;
 }

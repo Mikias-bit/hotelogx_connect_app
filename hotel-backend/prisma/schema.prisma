@@ -795,6 +795,10 @@ model DailyReportSource {
   enabled Boolean @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  automatic Boolean @default(false)
+  provisioningStatus String @default("manual")
+  provisionedFingerprint String?
+
 }
 
 model DailyReport {
