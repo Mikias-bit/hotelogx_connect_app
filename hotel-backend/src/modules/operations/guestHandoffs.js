@@ -117,8 +117,8 @@ export function createGuestHandoffService({ db, broadcast = () => {} }) {
   }
   async function act(user, id, input = {}) {
     authorize(user, true);
-    const { action, note, version, channel } = input;
-    if (!['inform', 'contact', 'not_required', 'unreachable', 'resolve', 'reopen'].includes(action) || typeof note !== 'string' || !note.trim() || note.length > 2000) fail('Choose an action and record what happened');
+    const { action, note = '', version, channel } = input;
+    if (!['inform', 'contact', 'not_required', 'unreachable', 'resolve', 'resolve_no_contact', 'reopen'].includes(action) || typeof note !== 'string' || (action !== 'inform' && !note.trim()) || note.length > 2000) fail('Choose an action and record what happened');
     if (['contact', 'unreachable'].includes(action) && !['phone', 'in_person', 'whatsapp', 'email'].includes(channel)) fail('Choose the contact channel');
     const result = await db.$transaction(async tx => {
       await handoffLock(tx, user.hotelId);
@@ -135,10 +135,11 @@ export function createGuestHandoffService({ db, broadcast = () => {} }) {
       } else if (['contact', 'unreachable', 'not_required'].includes(action)) {
         if (!row.foInformedAt) fail('Acknowledge the Front Office handoff first', 409);
         data = { contactStatus: action === 'contact' ? 'contacted' : action, contactedAt: now, contactedBy: user.id, contactChannel: action === 'not_required' ? null : channel, contactNote: note.trim() };
-      } else if (action === 'resolve') {
-        if (work.status !== 'Completed' || !row.foInformedAt || !['contacted', 'not_required'].includes(row.contactStatus)) fail('Department completion, Front Office acknowledgment and guest contact or a justified exception are required', 409);
+      } else if (action === 'resolve' || action === 'resolve_no_contact') {
+        if (work.status !== 'Completed' || !row.foInformedAt || (action === 'resolve' && !['contacted', 'not_required'].includes(row.contactStatus))) fail('Department completion, Front Office acknowledgment and guest contact or a justified exception are required', 409);
         if (await tx.operationalBlocker.findFirst({ where: { hotelId: user.hotelId, workKind: row.workKind, workId: row.workId, resolvedAt: null } })) fail('Resolve the operational blocker first', 409);
-        data = { state: 'resolved', resolvedAt: now, resolvedBy: user.id, resolutionNote: note.trim() };
+        data = { state: 'resolved', resolvedAt: now, resolvedBy: user.id, resolutionNote: note.trim(),
+          ...(action === 'resolve_no_contact' ? { contactStatus: 'not_required', contactedAt: now, contactedBy: user.id, contactChannel: null, contactNote: note.trim() } : {}) };
       } else {
         if (work.status !== 'Completed' && row.state !== 'resolved') fail('Work is already open with the department', 409);
         // Return the same work to its department without silently reassigning an off-shift worker.
@@ -150,7 +151,7 @@ export function createGuestHandoffService({ db, broadcast = () => {} }) {
         data = { ...reset, state: 'reopened', cycle: { increment: 1 } };
       }
       const saved = await tx.guestHandoff.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
-      await event(tx, saved, user.id, { inform: 'Front Office informed', contact: 'Guest contacted', unreachable: 'Guest contact attempted; no response', not_required: 'Guest contact not required', resolve: 'Guest issue resolved', reopen: 'Guest issue reopened; returned to department' }[action], note.trim(), action === 'reopen' ? { previous: row, previousWork: work } : { channel });
+      await event(tx, saved, user.id, { inform: 'Front Office informed', contact: 'Guest contacted', unreachable: 'Guest contact attempted; no response', not_required: 'Guest contact not required', resolve: 'Guest issue resolved', resolve_no_contact: 'Guest issue resolved; guest contact not required', reopen: 'Guest issue reopened; returned to department' }[action], note.trim() || 'Front Office acknowledged department completion.', action === 'reopen' ? { previous: row, previousWork: work } : { channel: ['contact', 'unreachable'].includes(action) ? channel : null });
       if (action === 'reopen') await escalate(tx, saved, 'Guest reports the problem continues; department work reopened');
       return saved;
     }, { timeout: 30000 });

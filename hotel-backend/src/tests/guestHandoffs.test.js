@@ -26,3 +26,54 @@ test('guest replies during handoff require human review; recurrence never auto-r
   assert(queries.every(q => q.hotelId === 'a' && q.conversationId === 'c'));
   assert.equal(await guestReplyNeedsReview({ guestHandoff: { findFirst: async () => ({ id: 'pending' }) } }, 'a', 'c', 'Thank you'), true);
 });
+
+function completedHandoff(overrides = {}, workStatus = 'Completed', blocked = false) {
+  let row = { id: 'handoff', hotelId: 'hotel-a', workKind: 'task', workId: 'task', state: 'handoff', version: 0, cycle: 0, contactStatus: 'pending', ...overrides };
+  const history = [], trails = [];
+  const db = {
+    $transaction: async fn => fn(db), $executeRaw: async () => {},
+    guestHandoff: {
+      findFirst: async ({ where }) => where.hotelId === row.hotelId ? row : null,
+      update: async ({ data }) => { row = { ...row, ...data, version: row.version + data.version.increment }; return row; },
+    },
+    task: { findFirst: async () => ({ id: 'task', hotelId: 'hotel-a', status: workStatus }) },
+    operationalBlocker: { findFirst: async () => blocked ? { id: 'blocker' } : null },
+    guestHandoffEvent: { create: async ({ data }) => { history.push(data); } },
+    taskTrail: { create: async ({ data }) => { trails.push(data); } },
+  };
+  return { service: createGuestHandoffService({ db }), history, trails, get row() { return row; } };
+}
+const desk = { id: 'desk', hotelId: 'hotel-a', role: 'front-office' };
+
+test('one-click acknowledgment records its actor and history without a typed note', async () => {
+  const f = completedHandoff();
+  const row = await f.service.act(desk, 'handoff', { action: 'inform', version: 0 });
+  assert.equal(row.foInformedBy, 'desk'); assert(row.foInformedAt);
+  assert.equal(row.state, 'handoff');
+  assert.equal(f.history[0].note, 'Front Office acknowledged department completion.');
+  await assert.rejects(f.service.act(desk, 'handoff', { action: 'inform', version: 1 }), /already acknowledged/);
+});
+
+test('one reason records the contact exception and resolves the follow-up in a single action', async () => {
+  const f = completedHandoff({ foInformedAt: new Date(), foInformedBy: 'desk' });
+  const reason = 'Pillow delivered; no further guest contact needed.';
+  const row = await f.service.act(desk, 'handoff', { action: 'resolve_no_contact', note: reason, version: 0 });
+  assert.equal(row.state, 'resolved'); assert.equal(row.contactStatus, 'not_required');
+  assert.equal(row.contactChannel, null); assert.equal(row.resolvedBy, 'desk');
+  assert.equal(row.resolutionNote, reason); assert.equal(row.contactNote, reason);
+  assert.equal(f.history.length, 1); assert.equal(f.trails.length, 1);
+  assert.equal(f.history[0].data.channel, null);
+  assert.match(f.history[0].action, /resolved; guest contact not required/);
+});
+
+test('combined resolution preserves required acknowledgment, completion, blocker and concurrency checks', async () => {
+  const input = { action: 'resolve_no_contact', note: 'Delivery completed', version: 0 };
+  await assert.rejects(completedHandoff().service.act(desk, 'handoff', input), /acknowledgment/);
+  await assert.rejects(completedHandoff({ foInformedAt: new Date() }, 'In Progress').service.act(desk, 'handoff', input), /completion/);
+  await assert.rejects(completedHandoff({ foInformedAt: new Date() }, 'Completed', true).service.act(desk, 'handoff', input), /blocker/);
+  await assert.rejects(completedHandoff({ version: 1 }).service.act(desk, 'handoff', input), /changed/);
+  await assert.rejects(completedHandoff({ state: 'resolved' }).service.act(desk, 'handoff', input), /already resolved/);
+  await assert.rejects(completedHandoff().service.act(desk, 'handoff', { ...input, note: ' ' }), /record what happened/);
+  await assert.rejects(completedHandoff().service.act({ ...desk, role: 'housekeeping' }, 'handoff', input), { status: 403 });
+  await assert.rejects(completedHandoff().service.act({ ...desk, hotelId: 'other' }, 'handoff', input), { status: 404 });
+});
