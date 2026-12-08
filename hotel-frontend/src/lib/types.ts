@@ -158,6 +158,8 @@ export interface Conversation {
 }
 
 export interface Task {
+  technicalCategory?: string;
+  version?: number;
   upsellOfferId?: string;
   blockers?: OperationalBlocker[];
   carryForward?: boolean;

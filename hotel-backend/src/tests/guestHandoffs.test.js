@@ -18,6 +18,8 @@ test('contact requires an actual channel and an outcome note; flags cannot bypas
   assert.equal(isGuestDepartmentTask({ department: 'Maintenance', conversationId: 'c' }), true);
   assert.equal(isGuestDepartmentTask({ department: 'Maintenance' }), false);
   assert.equal(isGuestDepartmentTask({ department: 'Billing', conversationId: 'c' }), false);
+  assert.equal(isGuestDepartmentTask({ department: 'Front Office', conversationId: 'c', technicalCategory: 'tv_help' }), true);
+  assert.equal(isGuestDepartmentTask({ department: 'Front Office', conversationId: 'c' }), false);
 });
 test('guest replies during handoff require human review; recurrence never auto-resolves or chooses a repair', async () => {
   const queries = [], db = { guestHandoff: { findFirst: async ({ where }) => { queries.push(where); return where.state === 'resolved' ? { id: 'resolved' } : null; } } };

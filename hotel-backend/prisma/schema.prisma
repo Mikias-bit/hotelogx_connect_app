@@ -75,6 +75,7 @@ model Hotel {
   onboardingDone  Boolean         @default(false)
   onboardingSteps String          @default("[]")
   aiMode          String          @default("Autonomous")
+  technicalTaskRouting Json?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @default(now()) @updatedAt
   pmsIntegration  PmsIntegration? @relation("HotelPmsIntegration")
@@ -237,6 +238,7 @@ model Message {
 }
 
 model Task {
+  technicalCategory String?
   upsellOfferId String? @unique
   id             String      @id
   hotelId        String      @default("hotel-mercier")

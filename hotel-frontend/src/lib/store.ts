@@ -483,6 +483,14 @@ export async function setTaskStatus(taskId: string, status: TaskStatus, note?: s
   toast(`Task ${status.toLowerCase()}`, "ai", task.title);
 }
 
+export async function transferTechnicalTask(task: Task, note: string) {
+  const updated = await api.transferTechnicalTask(task.id, task.version ?? 0, note);
+  if (!updated) throw new Error('Transfer failed. Refresh the task and try again.');
+  set(s => ({ tasks: s.tasks.map(t => t.id === task.id ? { ...t, ...updated } : t) }));
+  window.dispatchEvent(new Event('hotelogx:handoffs-updated'));
+  window.dispatchEvent(new Event('hotelogx:maintenance-updated'));
+}
+
 export async function assignTask(taskId: string, assignee: string) {
   if (taskId.startsWith('rt-')) {
     toast('Use the Housekeeping Assignments page', 'attend', 'Select tasks and a registered worker, then Assign & Send WhatsApp.'); return;

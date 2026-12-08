@@ -1,3 +1,7 @@
+import { MAINTENANCE_PATTERNS, maintenanceContext, maintenanceStayDecision, saveMaintenanceReview, maintenanceAcknowledgment } from './maintenanceStayCheck.js';
+import { routeTechnicalRequest } from '../tasks/technicalRouting.js';
+import { roomBindingMethods, verifiedStayRoom } from './verifiedStayRoom.js';
+import { basicDelivery, deliveryContext, matchDeliveryStay, deliveryUnavailable } from './deliveryStayCheck.js';
 import { createHotelInformationAnswerer } from './hotelInformation.js';
 import { createPmsMcpClient } from '../pms/pmsMcpClient.js';
 import { unpackMcp } from '../pms/pmsAiTools.js';
@@ -43,18 +47,6 @@ const HOUSEKEEPING_PATTERNS = [
   { regex: /\b(clean|cleaning|clean my room|housekeeping|make up room|service room)\b/i, item: 'Room cleaning service', priority: 'High' },
   { regex: /\b(trash|rubbish|garbage|empty bin|bin)\b/i, item: 'Trash clearance', priority: 'Normal' },
   { regex: /\b(toilet paper|tissue|tissues|napkins)\b/i, item: 'Tissue / toilet roll refill', priority: 'Normal' },
-];
-
-/**
- * Maintenance intent keywords
- */
-const MAINTENANCE_PATTERNS = [
-  { regex: /\b(ac|air condition|air conditioner|heating|hvac|thermostat|cold|hot)\b/i, issue: 'AC / Climate control issue' },
-  { regex: /\b(leak|leaking|tap|faucet|drain|clogged|plumbing|flush|toilet|pipe|shower)\b/i, issue: 'Plumbing / leak issue' },
-  { regex: /\b(tv|television|remote|channels|wifi|internet|connection)\b/i, issue: 'TV / Media connectivity issue' },
-  { regex: /\b(light|bulb|lamp|electricity|power|socket|plug)\b/i, issue: 'Electrical / lighting issue' },
-  { regex: /\b(lock|key|keycard|safe|door)\b/i, issue: 'Door lock / in-room safe issue' },
-  { regex: /\b(broken|damage|damaged|not working|repair|fix)\b/i, issue: 'General maintenance / repair' },
 ];
 
 /**
@@ -503,15 +495,20 @@ export async function processGuestMessageAI({
   let guestName = 'Guest';
   const effectiveHotelId = hotelId || guest?.hotelId;
   if (!effectiveHotelId || (hotelId && guest?.hotelId !== hotelId)) throw new Error('Conversation hotel mismatch');
-  messageText = await resolveHousekeepingFollowUp(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
+  const maintenance = await maintenanceContext(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
+  const delivery = maintenance || await deliveryContext(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
+  messageText = delivery?.request || await resolveHousekeepingFollowUp(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
   // Unverified conversations must not inherit a PMS guest name/room as AI context.
-  let room = extractRoomNumber(messageText, null, null) || 'not provided';
+  let room = delivery?.room || extractRoomNumber(messageText, null, null) || 'not provided';
+  let deliveryEvidence = '';
   const timeStr = getClockTime();
 
   const serviceRequest = await captureReservationRequests(database, { hotelId: effectiveHotelId, conversationId, messageText });
   if (serviceRequest) return serviceRequest;
 
-  const information = await answerGuestInformation({ hotelId: effectiveHotelId, conversationId, messageText, guest }, database);
+  const urgentTechnical = maintenance && routeTechnicalRequest(messageText).urgent;
+  const repairReport = maintenance && (urgentTechnical || /\b(not working|doesn.t work|isn.t working|broken|leak(?:ing)?|clogged|repair|fix|damaged)\b/i.test(messageText));
+  const information = repairReport ? null : await answerGuestInformation({ hotelId: effectiveHotelId, conversationId, messageText, guest }, database);
   if (information) {
     const current = await database.conversation.findUnique({ where: { id: conversationId } });
     const config = await database.aiConfig.findUnique({ where: { hotelId: effectiveHotelId } });
@@ -532,25 +529,61 @@ export async function processGuestMessageAI({
   if (awaiting) return { handled: true, requiresApproval: true, aiStatus: 'escalated', type: 'guest_follow_up',
     suggestedReply: 'Thank you for the update. Our Front Office team will check this with you and the responsible department.',
     replyText: 'Thank you for the update. Our Front Office team will check this with you and the responsible department.',
-    escalation: { kind: 'guest_follow_up', reason: 'Guest replied while a department handoff needs Front Office review', urgency: 'High', raisedAt: timeStr, suggested: 'Review the guest reply and resolve or reopen the original work.' } };
+    escalation: { kind: 'guest_follow_up', reason: 'Guest replied while a department handoff needs Front Office review', urgency: urgentTechnical ? 'Urgent' : 'High', raisedAt: timeStr, suggested: urgentTechnical ? 'Urgent safety report: immediately review and coordinate a safe response with Maintenance.' : 'Review the guest reply and resolve or reopen the original work.' } };
 
   const routineDelivery = housekeepingDelivery(messageText);
-  const roomRequest = routineDelivery || MAINTENANCE_PATTERNS.some(pattern => pattern.regex.test(messageText));
+  const maintenanceRequest = MAINTENANCE_PATTERNS.some(pattern => pattern.regex.test(messageText));
+  const roomRequest = routineDelivery || maintenanceRequest;
+  let maintenanceReview = false;
   let linkedRoomReply;
   if (roomRequest) {
     const existing = await database.pmsConversationBinding.findFirst({ where: { hotelId: effectiveHotelId, conversationId } });
-    if (['staff-checkin-code', 'verified-stay-contact'].includes(existing?.verificationMethod)) {
-      const binding = await guestVerification.validBinding({ hotelId: effectiveHotelId, conversationId });
-      const decision = checkinRoomDecision(binding, room);
-      linkedRoomReply = decision.replyText;
-      if (decision.room) room = decision.room;
-    }
-    const recognitionConfig = await database.guestMessagingConfig.findUnique({ where: { hotelId: effectiveHotelId } });
-    if (recognitionConfig?.welcomeEnabled && !['staff-checkin-code', 'verified-stay-contact'].includes(existing?.verificationMethod)) {
-      linkedRoomReply = 'Before arranging a room request, please verify your stay. Reply to your welcome email in the same thread, or reply VERIFY on WhatsApp. Front Office can also confirm your contact.';
+    const limitedDelivery = routineDelivery && basicDelivery(messageText);
+    let binding;
+    if (maintenanceRequest) {
+      let lookupFailed = false;
+      if (roomBindingMethods.includes(existing?.verificationMethod)) {
+        try {
+          binding = await guestVerification.validBinding({ hotelId: effectiveHotelId, conversationId });
+          binding = await verifiedStayRoom({ db: database, hotelId: effectiveHotelId, binding });
+          if (!binding) lookupFailed = true;
+        }
+        catch { lookupFailed = true; }
+      }
+      const checked = await maintenanceStayDecision({ binding, room: room === 'not provided' ? undefined : room, name: maintenance?.name || delivery?.name,
+        lookupFailed, lookup: details => matchDeliveryStay({ db: database, hotelId: effectiveHotelId, ...details }) });
+      linkedRoomReply = checked.replyText;
+      maintenanceReview = !!checked.staffReview;
+      if (checked.room) room = checked.room;
+      if (checked.name) guestName = checked.name;
+      deliveryEvidence = checked.evidence || (binding ? 'Verified guest; current assigned room checked in PMS.' : '');
+    } else {
+      if (roomBindingMethods.includes(existing?.verificationMethod)) {
+        try {
+          binding = await guestVerification.validBinding({ hotelId: effectiveHotelId, conversationId });
+          binding = await verifiedStayRoom({ db: database, hotelId: effectiveHotelId, binding });
+          if (!binding) linkedRoomReply = deliveryUnavailable;
+        }
+        catch { linkedRoomReply = deliveryUnavailable; }
+        if (binding || !limitedDelivery) {
+          const decision = checkinRoomDecision(binding, room);
+          linkedRoomReply = decision.replyText;
+          if (decision.room) { room = decision.room; deliveryEvidence = 'Verified guest; current assigned room checked in PMS.'; }
+        }
+      }
+      if (limitedDelivery && !binding && !linkedRoomReply) {
+        const checked = await matchDeliveryStay({ db: database, hotelId: effectiveHotelId, room: room === 'not provided' ? undefined : room, name: delivery?.name });
+        linkedRoomReply = checked.replyText;
+        if (checked.evidence) { room = checked.room; guestName = checked.name; deliveryEvidence = checked.evidence; }
+      }
+      const recognitionConfig = await database.guestMessagingConfig.findUnique({ where: { hotelId: effectiveHotelId } });
+      if (!limitedDelivery && recognitionConfig?.welcomeEnabled && !roomBindingMethods.includes(existing?.verificationMethod)) {
+        linkedRoomReply = 'Before arranging a room request, please verify your stay. Reply to your welcome email in the same thread, or reply VERIFY on WhatsApp. Front Office can also confirm your contact.';
+      }
     }
   }
-  if (process.env.PMS_MCP_URL && process.env.PMS_MCP_CONTEXT_KEY && !routineDelivery && !linkedRoomReply) {
+
+  if (process.env.PMS_MCP_URL && process.env.PMS_MCP_CONTEXT_KEY && !routineDelivery && !maintenanceRequest && !linkedRoomReply) {
     const verificationContext = { hotelId: effectiveHotelId, conversationId };
     const verifiedBinding = await guestVerification.validBinding(verificationContext);
     if (verifiedBinding) {
@@ -598,22 +631,21 @@ export async function processGuestMessageAI({
   }
 
   if (roomRequest) {
-    const replyText = linkedRoomReply || (routineDelivery ? await housekeepingRoomQuestion(database, effectiveHotelId, room) : null);
+    const replyText = linkedRoomReply || (routineDelivery && !deliveryEvidence ? await housekeepingRoomQuestion(database, effectiveHotelId, room) : null);
     if (replyText) {
+      const urgent = maintenanceRequest && routeTechnicalRequest(messageText).urgent;
+      if (urgent) maintenanceReview = true;
+      if (maintenanceReview) await saveMaintenanceReview(database, { hotelId: effectiveHotelId, conversationId, messageText, urgent });
       const policy = await evaluateAiPolicy({ hotelId: effectiveHotelId, messageText, guest, intentType: routineDelivery ? 'housekeeping' : 'maintenance', database, strict: deferEmailDelivery });
       const requiresApproval = policy.requiresApproval || conversation.aiStatus !== 'ai-handling';
       const message = requiresApproval ? null : await database.message.create({ data: { id: `m-${crypto.randomUUID()}`, conversationId, author: 'ai', channel, body: replyText, at: timeStr, deliveryStatus: 'pending' } });
       if (!requiresApproval && !deferEmailDelivery) dispatchOutboundEmail({ channel, conversation, guest, hotelId: effectiveHotelId, conversationId, text: replyText });
-      return { handled: true, type: 'housekeeping_clarification', requiresApproval, aiStatus: requiresApproval ? 'human-takeover' : 'ai-handling', replyText, suggestedReply: replyText, message };
+      return { handled: true, type: maintenanceRequest ? 'maintenance_clarification' : 'housekeeping_clarification', requiresApproval, aiStatus: maintenanceReview ? 'escalated' : requiresApproval ? 'human-takeover' : 'ai-handling', replyText, suggestedReply: replyText, message };
     }
   }
 
   // Generic assistance does not manufacture catalogue offers.
   const detectedUpsells = [];
-
-  // 1. Retrieve RAG Knowledge context strictly for this hotel
-  const rag = await retrieveRelevantKnowledge(effectiveHotelId, messageText);
-  const hotelName = rag.hotelProfile?.name || 'Hotel Front Desk';
 
   // 2. Check for Maintenance Intent (Checked first so leaks, broken pipes, AC issues are prioritized over routine housekeeping)
   for (const pattern of MAINTENANCE_PATTERNS) {
@@ -625,21 +657,23 @@ export async function processGuestMessageAI({
         intentType: 'maintenance',
       });
 
-      const issueTitle = `${pattern.issue} in Room ${room}`;
       const issueId = `MT-${Date.now().toString().slice(-4)}`;
       const taskId = `t-${crypto.randomUUID()}`;
+      const routingHotel = await database.hotel.findUnique({ where: { id: effectiveHotelId }, select: { technicalTaskRouting: true } });
+      const routing = routeTechnicalRequest(messageText, routingHotel?.technicalTaskRouting);
 
-      // Create Task for Maintenance
+      // Route the checked request without promising dispatch or a visit time.
       const task = await createGuestTask(database, {
         data: {
           id: taskId,
           hotelId: effectiveHotelId,
           title: `Inspect ${pattern.issue} — Room ${room}`,
-          detail: `Reported by ${guestName} via ${channel}: "${messageText.trim()}"`,
+          detail: `Reported by ${guestName} via ${channel}: "${messageText.trim()}"${deliveryEvidence ? `\n${deliveryEvidence}` : ''}\n${routing.guidance}`,
           room,
           guest: guestName,
-          department: 'Maintenance',
-          priority: 'High',
+          department: routing.department,
+          technicalCategory: routing.category,
+          priority: routing.priority,
           status: 'New',
           createdAt: new Date().toISOString(),
           due: getDueTime(20),
@@ -649,28 +683,22 @@ export async function processGuestMessageAI({
             create: [
               {
                 at: timeStr,
-                text: `Automated AI Task created for Maintenance (${issueId})`,
+                text: `Automated AI Task created for ${routing.department} (${issueId})${deliveryEvidence ? ` - ${deliveryEvidence}` : ''}`,
                 via: 'ai',
               },
             ],
           },
         },
-      }).catch(error => { if (deferEmailDelivery) throw error; return null; });
+      }).catch(() => null);
 
-      let aiReplyBody = await generateWithGemini({
-        prompt: `A hotel guest (${guestName}, Room ${room}) reported an issue: "${messageText}". Write a polite, empathetic, concise 2-sentence hotel reply apologizing for the inconvenience and stating that our maintenance team has been notified and a technician is heading to their room.`,
-        systemInstruction: `You are the AI Front Desk assistant for ${hotelName}. Be warm, professional, concise, and helpful. Do not use placeholders.`,
-      });
-
-      if (!aiReplyBody) {
-        aiReplyBody = `I apologize for the inconvenience regarding the ${pattern.issue.toLowerCase()} in Room ${room}. Our engineering team has been alerted immediately and a technician will visit your room shortly.`;
-      }
+      if (!task || routing.urgent) await saveMaintenanceReview(database, { hotelId: effectiveHotelId, conversationId, messageText, urgent: routing.urgent });
+      const aiReplyBody = maintenanceAcknowledgment(task, room);
 
       if (policy.requiresApproval) {
         return {
           handled: true,
           requiresApproval: true,
-          aiStatus: policy.escalate ? 'escalated' : 'human-takeover',
+          aiStatus: !task || routing.urgent || policy.escalate ? 'escalated' : 'human-takeover',
           type: 'maintenance',
           task,
           replyText: aiReplyBody,
@@ -710,7 +738,7 @@ export async function processGuestMessageAI({
       return {
         handled: true,
         requiresApproval: false,
-        aiStatus: 'ai-handling',
+        aiStatus: task && !routing.urgent ? 'ai-handling' : 'escalated',
         type: 'maintenance',
         task,
         message: aiMsg,
@@ -721,6 +749,10 @@ export async function processGuestMessageAI({
       };
     }
   }
+
+  // 1. Retrieve RAG Knowledge context strictly for this hotel
+  const rag = await retrieveRelevantKnowledge(effectiveHotelId, messageText);
+  const hotelName = rag.hotelProfile?.name || 'Hotel Front Desk';
 
   // 3. Check for Housekeeping Intent
   for (const pattern of HOUSEKEEPING_PATTERNS) {
@@ -742,7 +774,7 @@ export async function processGuestMessageAI({
           id: taskId,
           hotelId: effectiveHotelId,
           title: itemTitle,
-          detail: `Guest request via ${channel}: "${messageText.trim()}"`,
+          detail: `Guest request via ${channel}: "${messageText.trim()}"${deliveryEvidence ? `\n${deliveryEvidence}` : ''}`,
           room,
           guest: guestName,
           department: 'Housekeeping',
@@ -756,7 +788,7 @@ export async function processGuestMessageAI({
             create: [
               {
                 at: timeStr,
-                text: `Automated AI Task created for Housekeeping: "${pattern.item}"`,
+                text: `Automated AI Task created for Housekeeping: "${pattern.item}"${deliveryEvidence ? ` - ${deliveryEvidence}` : ''}`,
                 via: 'ai',
               },
             ],

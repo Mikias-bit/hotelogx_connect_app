@@ -1,4 +1,6 @@
 import { dateLabel } from '@/lib/timeline';
+import { useState } from 'react';
+import { transferTechnicalTask } from '@/lib/store';
 import { useApp } from '@/lib/store';
 import { GuestHandoffWork } from './GuestHandoffs';
 import {
@@ -37,6 +39,17 @@ const sourceIcon: Record<string, React.ComponentType<{ className?: string }>> = 
 
 export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp = false }: { task: Task; onOpen?: (task: Task) => void; showDepartment?: boolean; showGuestFollowUp?: boolean }) {
   const user = useCurrentUser();
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [findings, setFindings] = useState('');
+  const [transferring, setTransferring] = useState(false);
+  const [transferError, setTransferError] = useState('');
+  const canTransfer = !!task.technicalCategory && ['remote_batteries', 'lamp_check', 'tv_help', 'wifi_help'].includes(task.technicalCategory) && ['Housekeeping', 'Front Office'].includes(task.department) && task.status !== 'Completed' && (['manager', 'front-office'].includes(user?.role || '') || (user?.role === 'housekeeping' && task.department === 'Housekeeping'));
+  async function transfer() {
+    setTransferring(true); setTransferError('');
+    try { await transferTechnicalTask(task, findings); setTransferOpen(false); }
+    catch (error) { setTransferError(error instanceof Error ? error.message : 'Transfer failed'); }
+    finally { setTransferring(false); }
+  }
   const timezone = useApp(s => s.hotelProfile.timezone);
   const canUpdate = !(task.upsellOfferId && (!task.room || (user?.role === "housekeeping" && task.department !== "Housekeeping"))) && task.department !== "Maintenance" && !task.stale && !task.carryReviewRequired && !task.blockers?.length && !task.sourceReviewRequired && !(task.notBefore && +new Date(task.notBefore) > Date.now()) && !(['Daily report', 'Operational change'].includes(task.source) && task.department === 'Housekeeping' && user?.role === 'front-office');
   const SourceIcon = (task?.source ? sourceIcon[task.source] : undefined) ?? DefaultSourceIcon;
@@ -72,8 +85,16 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
           </div>
           {showGuestFollowUp && (!task.id.startsWith('rt-') || task.department === 'Housekeeping') && <GuestHandoffWork kind={task.id.startsWith('rt-') ? 'report' : 'task'} id={task.id} conversationId={task.conversationId} />}
           {task.upsellOfferId && !task.room && <p className="text-sm text-amber-700">Waiting for reservation room assignment</p>}
-          {task.detail && <p className={cn("mt-1 text-[12.5px] text-ink-3", task.upsellOfferId ? "whitespace-pre-line" : "line-clamp-1")}>{task.detail}</p>}
+          {task.detail && <p className={cn("mt-1 text-[12.5px] text-ink-3", task.upsellOfferId || task.technicalCategory ? "whitespace-pre-line" : "line-clamp-1")}>{task.detail}</p>}
           {done && <p className="mt-1 text-xs text-ink-3">Completed {dateLabel(task.completedAt, timezone)}</p>}
+          {canTransfer && <div className="mt-2">
+            <Button size="sm" variant="outline" disabled={transferring} onClick={() => setTransferOpen(!transferOpen)}>Needs Maintenance</Button>
+            {transferOpen && <div className="mt-2 space-y-2">
+              <label className="block text-sm">Checks performed and remaining problem<textarea className="mt-1 block w-full rounded border border-line p-2" maxLength={2000} value={findings} disabled={transferring} onChange={e => setFindings(e.target.value)} /></label>
+              <Button size="sm" disabled={transferring || !findings.trim()} onClick={transfer}>Transfer task</Button>
+              {transferError && <p role="alert" className="text-sm text-red-700">{transferError}</p>}
+            </div>}
+          </div>}
           <p className="tnum mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10.5px] text-ink-4">
             <span className="inline-flex items-center gap-1">
               <SourceIcon className="size-3" />

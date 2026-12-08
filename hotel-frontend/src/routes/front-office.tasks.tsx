@@ -1,4 +1,5 @@
 import { completedToday } from '@/lib/timeline';
+import { TechnicalRoutingSettings } from '@/components/TechnicalRouting';
 import { GuestHandoffList } from '@/components/GuestHandoffs';
 import { HousekeepingPlanButton } from '@/components/HousekeepingPlan';
 import { useMemo, useState } from "react";
@@ -88,6 +89,7 @@ function FrontOfficeTasks() {
         </div>
 
         <GuestHandoffList />
+        <TechnicalRoutingSettings availabilityOnly />
         <Card pad={false}>
           {list.length === 0 ? (
             <div className="p-4">

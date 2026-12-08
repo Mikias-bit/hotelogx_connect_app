@@ -1,4 +1,5 @@
 import { ReportSource } from '@/components/DailyReports';
+import { TechnicalRoutingSettings } from '@/components/TechnicalRouting';
 import { OnboardingWhatsAppStep } from '@/components/OnboardingWhatsAppStep';
 import { ManualMailboxForm } from '@/components/ManualMailboxForm';
 import { useEffect, useState } from "react";
@@ -1508,6 +1509,7 @@ function AiPanel() {
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
       <div className="space-y-4">
+        <TechnicalRoutingSettings />
         <Card>
           <SectionTitle title="How much freedom the AI has" hint="This applies to guest-facing messages" />
           <div className="grid gap-3 sm:grid-cols-3">

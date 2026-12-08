@@ -1,4 +1,5 @@
 import type { ShiftHandover, HandoverInput } from './shiftHandover';
+export type TechnicalRouting = { remote_batteries: string; lamp_check: string; tv_help: string; wifi_help: string; housekeepingAvailable: boolean };
 import type { WelcomeConfig, WelcomeData } from './guestMessaging';
 import type { MessagingData, MessagingConfig, MessagingInvite, MessagingReservation, CheckinAutomationData } from './guestMessaging';
 import type { GuestHandoff } from './useGuestHandoffs';
@@ -134,6 +135,10 @@ async function invitationRequest<T>(path: string, body: unknown): Promise<T> {
 }
 
 export const api = {
+  getTechnicalRouting: () => request<TechnicalRouting>('/tasks/routing'),
+  saveTechnicalRouting: (data: Partial<TechnicalRouting>) => request<TechnicalRouting>('/tasks/routing', { method: 'PUT', body: JSON.stringify(data) }),
+  setTechnicalAvailability: (housekeepingAvailable: boolean) => request<TechnicalRouting>('/tasks/routing/availability', { method: 'PATCH', body: JSON.stringify({ housekeepingAvailable }) }),
+  transferTechnicalTask: (id: string, version: number, note: string) => request<import('./types').Task>(`/tasks/${encodeURIComponent(id)}/maintenance`, { method: 'POST', body: JSON.stringify({ version, note }) }),
   getAccessManagementPermission: () => request<{ allowed: boolean }>('/auth/access-management/permission'),
   getAccessManagement: () => request<any>('/auth/access-management'),
   approveHotelAccess: (input: { email: string; name: string; hotelName: string; hotelId?: string; linkExistingUser: boolean }) => request<any>('/auth/access-management/approve', { method: 'POST', body: JSON.stringify({ ...input, confirmed: true }) }),

@@ -9,7 +9,11 @@ function authorize(user, write = false) {
   if (!user?.hotelId || !(write ? ['manager', 'front-office'] : readRoles).includes(user.role)) fail('Front Office or manager access required', 403);
 }
 const reset = { workCompletedAt: null, workCompletedBy: null, foInformedAt: null, foInformedBy: null, contactStatus: 'pending', contactedAt: null, contactedBy: null, contactChannel: null, contactNote: null, resolvedAt: null, resolvedBy: null, resolutionNote: null };
-export const isGuestDepartmentTask = row => ['Maintenance', 'Housekeeping'].includes(row.department) && !!row.conversationId;
+export const isGuestDepartmentTask = row => (['Maintenance', 'Housekeeping'].includes(row.department) || (row.department === 'Front Office' && !!row.technicalCategory)) && !!row.conversationId;
+export async function recordGuestWorkTransfer(db, work, actor, note) {
+  const row = await ensureGuestHandoff(db, 'task', work, actor);
+  if (row) await event(db, row, actor, 'Transferred to Maintenance', note, { from: work.department, to: 'Maintenance' });
+}
 export async function createGuestTask(db, args, actor = 'ai', options = {}) {
   const create = async tx => {
     await handoffLock(tx, args.data.hotelId);
