@@ -518,11 +518,38 @@ export function Inbox({ variant, staffName, initialFilter = "All" }: { variant: 
   const [expanded, setExpanded] = useState(false);
   const [contextPanel, setContextPanel] = useState<'guest' | 'ai' | null>(null);
   const contextDialog = useRef<HTMLDialogElement>(null);
+  const conversationWindow = useRef<HTMLElement>(null);
   useEffect(() => {
     const dialog = contextDialog.current;
-    if (contextPanel && dialog && !dialog.open) dialog.showModal();
-    if (!contextPanel && dialog?.open) dialog.close();
-  }, [contextPanel]);
+    const conversation = conversationWindow.current;
+    if (!contextPanel) {
+      if (dialog?.open) dialog.close();
+      return;
+    }
+    if (!dialog || !conversation) return;
+    const alignPanel = () => {
+      const bounds = conversation.getBoundingClientRect();
+      const width = Math.min(480, bounds.width);
+      Object.assign(dialog.style, {
+        top: `${bounds.top}px`,
+        left: `${bounds.right - width}px`,
+        width: `${width}px`,
+        height: `${bounds.height}px`,
+      });
+    };
+    alignPanel();
+    if (!dialog.open) dialog.showModal();
+    alignPanel();
+    const observer = new ResizeObserver(alignPanel);
+    observer.observe(conversation);
+    window.addEventListener('resize', alignPanel);
+    window.addEventListener('scroll', alignPanel, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', alignPanel);
+      window.removeEventListener('scroll', alignPanel, true);
+    };
+  }, [contextPanel, selectedId]);
   useEffect(() => { setFilter(initialFilter); setSelectedId(null); setContextPanel(null); setExpanded(false); }, [initialFilter]);
 
   useEffect(() => {
@@ -658,7 +685,7 @@ export function Inbox({ variant, staffName, initialFilter = "All" }: { variant: 
         </div>
       </section>
       {selected ? (
-        <section aria-label="Selected conversation" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-line bg-paper/40">
+        <section ref={conversationWindow} aria-label="Selected conversation" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-line bg-paper/40">
           <div className="shrink-0 border-b border-line bg-surface px-4 py-3">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Button size="sm" variant="quiet" icon={ArrowLeft} className={variant === "manager" ? undefined : "lg:hidden"} onClick={() => { setSelectedId(null); setExpanded(false); }}>Back to conversations</Button>
@@ -686,7 +713,7 @@ export function Inbox({ variant, staffName, initialFilter = "All" }: { variant: 
           <div className="max-h-[45dvh] shrink-0 overflow-y-auto"><Composer key={selected.id} conversation={selected} staffName={staffName} onCreateTask={() => setComposerOpen(true)} compact /></div>
         </section>
       ) : <div className="hidden lg:block"><Empty title="Select a conversation" hint="Choose a message to read and reply. Guest details and AI suggestions are available when you need them." /></div>}
-      <dialog ref={contextDialog} aria-labelledby="conversation-context-title" onCancel={() => setContextPanel(null)} onClose={() => setContextPanel(null)} onClick={e => { if (e.target === e.currentTarget) setContextPanel(null); }} className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-[480px] border-l border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/25">
+      <dialog ref={contextDialog} aria-labelledby="conversation-context-title" onCancel={() => setContextPanel(null)} onClose={() => setContextPanel(null)} onClick={e => { if (e.target === e.currentTarget) setContextPanel(null); }} className="fixed right-auto bottom-auto m-0 max-h-none max-w-none overflow-hidden rounded-card border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/25">
         <div className="flex h-full min-h-0 flex-col">
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-4">
             <h2 id="conversation-context-title" className="font-semibold">{contextPanel === 'ai' ? 'AI suggestions' : 'Guest details & tasks'}</h2>
