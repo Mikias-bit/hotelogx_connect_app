@@ -54,13 +54,13 @@ test('verified heater availability goes to Front Office and blankets to Housekee
   t.mock.method(globalThis, 'fetch', async url => { const data = responses[new URL(url).pathname.replace('/api/connector/v1', '')]; assert(data, 'Only the live stay lookup is needed'); return { ok: true, json: async () => data }; });
   for (const messageText of [...requests, 'Extra towel please', 'Extra pillow please']) for (const offDuty of [false, true]) {
     const f = fixture();
-    if (offDuty) f.db.hotel.findUnique = async () => ({ aiMode: 'Autonomous', timezone: 'Europe/Amsterdam', technicalTaskRouting: { availabilityOverrides: { Housekeeping: { available: false, until: new Date(Date.now() + 3600000).toISOString() } } } });
+    if (offDuty) f.db.hotel.findUnique = async () => ({ aiMode: 'Autonomous', timezone: 'UTC', technicalTaskRouting: { departmentHours: { Housekeeping: { enabled: true, start: '00:00', end: '00:00', days: [(new Date().getUTCDay() + 1) % 7] } } } });
     f.db.pmsConversationBinding.findFirst = async () => ({ hotelId: 'h', verificationMethod: 'staff', reservationId: 'stay', customerId: 'customer', expiresAt: new Date(Date.now() + 86400000) });
     const result = await processGuestMessageAI({ database: f.db, hotelId: 'h', conversationId: 'c', messageText, deferEmailDelivery: true });
     assert.equal(f.tasks.length, 1); assert.equal(f.tasks[0].room, '403');
-    assert.equal(f.tasks[0].department, /heater/.test(messageText) || offDuty ? 'Front Office' : 'Housekeeping');
-    assert.equal(f.handoffs.length, offDuty && !/heater/.test(messageText) ? 0 : 1);
-    if (offDuty && !/heater/.test(messageText)) { assert.equal(f.tasks[0].technicalCategory, 'guest_delivery'); assert.match(result.replyText, /Front Office/); }
+    assert.equal(f.tasks[0].department, /heater/.test(messageText) ? 'Front Office' : 'Housekeeping');
+    assert.equal(f.handoffs.length, 1);
+    if (offDuty && !/heater/.test(messageText)) { assert.equal(f.tasks[0].technicalCategory, 'guest_delivery'); assert.equal(f.tasks[0].frontOfficeAssist, true); assert.match(result.replyText, /Front Office/); }
     assert.match(result.replyText, /recorded/);
     assert.doesNotMatch(result.replyText, /maintenance|privacy|full name|technician/);
     if (/heater/.test(messageText)) assert.match(result.replyText, /Availability and delivery have not yet been confirmed/);

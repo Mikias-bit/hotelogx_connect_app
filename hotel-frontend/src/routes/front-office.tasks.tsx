@@ -1,5 +1,4 @@
 import { completedToday } from '@/lib/timeline';
-import { TechnicalRoutingSettings } from '@/components/TechnicalRouting';
 import { GuestHandoffList } from '@/components/GuestHandoffs';
 import { HousekeepingPlanButton } from '@/components/HousekeepingPlan';
 import { useMemo, useState } from "react";
@@ -31,7 +30,7 @@ function FrontOfficeTasks() {
         return tasks.filter(t => t.source === "Upsell preparation");
       case "Mine":
         return tasks.filter(
-          (t) => t.status !== "Completed" && ["Front Office", "VIP", "Billing", "Follow-up", "Guest Request"].includes(t.department),
+          (t) => t.status !== "Completed" && (t.frontOfficeAssist || ["Front Office", "VIP", "Billing", "Follow-up", "Guest Request"].includes(t.department)),
         );
       case "All open":
         return tasks.filter((t) => t.status !== "Completed");
@@ -67,7 +66,7 @@ function FrontOfficeTasks() {
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatCard label="Open for the desk" value={tasks.filter((t) => t.status !== "Completed" && t.department === "Front Office").length} tone="attend" delay={0} />
+          <StatCard label="Open for the desk" value={tasks.filter((t) => t.status !== "Completed" && (t.department === "Front Office" || t.frontOfficeAssist)).length} tone="attend" delay={0} />
           <StatCard label="VIP preparation" value={tasks.filter((t) => t.department === "VIP" && t.status !== "Completed").length} tone="pine" delay={40} />
           <StatCard label="Waiting on someone else" value={tasks.filter((t) => t.status === "Waiting").length} tone="mute" delay={80} />
           <StatCard label="Completed today" value={tasks.filter(t => completedToday(t, timezone)).length} icon={CheckCircle2} tone="good" delay={120} />
@@ -89,7 +88,6 @@ function FrontOfficeTasks() {
         </div>
 
         <GuestHandoffList />
-        <TechnicalRoutingSettings availabilityOnly />
         <Card pad={false}>
           {list.length === 0 ? (
             <div className="p-4">

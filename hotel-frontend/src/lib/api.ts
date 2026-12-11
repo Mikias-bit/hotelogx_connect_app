@@ -1,7 +1,6 @@
 import type { ShiftHandover, HandoverInput } from './shiftHandover';
 export type DepartmentHours = { enabled: boolean; start: string; end: string; days: number[] };
-export type DepartmentOverride = { available: boolean; until: string } | null;
-export type TechnicalRouting = { remote_batteries: string; lamp_check: string; tv_help: string; wifi_help: string; housekeepingAvailable: boolean; departmentHours: Record<'Housekeeping' | 'Maintenance', DepartmentHours>; availabilityOverrides: Partial<Record<'Housekeeping' | 'Maintenance', DepartmentOverride>> };
+export type TechnicalRouting = { remote_batteries: string; lamp_check: string; tv_help: string; wifi_help: string; departmentHours: Record<'Housekeeping' | 'Maintenance', DepartmentHours> };
 import type { WelcomeConfig, WelcomeData } from './guestMessaging';
 import type { MessagingData, MessagingConfig, MessagingInvite, MessagingReservation, CheckinAutomationData } from './guestMessaging';
 import type { GuestHandoff } from './useGuestHandoffs';
@@ -139,7 +138,6 @@ async function invitationRequest<T>(path: string, body: unknown): Promise<T> {
 export const api = {
   getTechnicalRouting: () => request<TechnicalRouting>('/tasks/routing'),
   saveTechnicalRouting: (data: Partial<TechnicalRouting>) => request<TechnicalRouting>('/tasks/routing', { method: 'PUT', body: JSON.stringify(data) }),
-  setTechnicalAvailability: (availabilityOverrides: TechnicalRouting['availabilityOverrides']) => request<TechnicalRouting>('/tasks/routing/availability', { method: 'PATCH', body: JSON.stringify({ availabilityOverrides }) }),
   transferTechnicalTask: (id: string, version: number, note: string) => request<import('./types').Task>(`/tasks/${encodeURIComponent(id)}/maintenance`, { method: 'POST', body: JSON.stringify({ version, note }) }),
   getAccessManagementPermission: () => request<{ allowed: boolean }>('/auth/access-management/permission'),
   getAccessManagement: () => request<any>('/auth/access-management'),

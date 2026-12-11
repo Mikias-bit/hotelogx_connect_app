@@ -14,7 +14,6 @@ const handle = fn => async (req, res, next) => {
 };
 router.get('/routing', authenticate, handle(req => technical.settings(req.user)));
 router.put('/routing', authenticate, handle(req => technical.settings(req.user, req.body)));
-router.patch('/routing/availability', authenticate, handle(req => technical.settings(req.user, req.body, true)));
 router.post('/:id/maintenance', authenticate, handle(req => technical.transfer(req.user, req.params.id, req.body)));
 
 // All Housekeeping task endpoints require a valid JWT

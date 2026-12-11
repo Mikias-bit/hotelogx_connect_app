@@ -4,15 +4,15 @@ Department completion and guest resolution are separate records. A technician ma
 
 Front Office-owned routine deliveries and simple technical checks are an exception: the desk completes these tasks directly, without handing them back to itself. New desk-owned requests do not create a guest handoff. Completing an existing desk-owned simple check resolves its legacy follow-up without claiming guest contact. Transferring an unresolved check to Maintenance creates or preserves the separate follow-up.
 
-## Department hours
+## Department hours and shared after-hours requests
 
-Managers configure Housekeeping and Maintenance working days, start/end times, and simple-check routing in **Settings → Department hours and guest request routing**. Hours use the hotel's configured timezone, including daylight-saving changes. Overnight shifts belong to their starting day; equal start/end times represent a 24-hour shift. Schedules are disabled until configured and enabled, preserving existing routing. Suggested editable hours are 08:00–17:00 daily.
+Only managers configure Housekeeping and Maintenance working days, start/end times, and simple-check routing in **Settings ? Department working hours and guest requests**. There are no Front Office availability switches or temporary overrides. Hours use the hotel's timezone, including daylight-saving changes. Overnight shifts belong to their starting day; equal start/end times represent a 24-hour shift. Schedules are disabled until configured and enabled; suggested editable hours are 08:00?17:00 daily.
 
-The desk can expand **Tasks → Department hours and temporary availability** and override availability for 1–12 hours. Overrides expire automatically; clearing one returns to the schedule (or previous availability when hours are disabled). Existing tasks retain their department.
+New routine deliveries remain Housekeeping tasks. Simple technical checks remain with their configured responsible department. When that department is off duty, the task is also marked for Front Office assistance and appears in the desk's **Mine** list. This is one shared database record, not duplicate tickets. Front Office can complete it when handled, updating every dashboard and resolving its separate guest follow-up without another handoff. Otherwise leave it open: it is already in the responsible department's queue for its next shift. Front Office assistance does not expire or remove the department's access. Department completion follows the normal guest follow-up workflow.
 
-New pillows, towels, bedding and other routine item deliveries go to Front Office when Housekeeping is unavailable. Cleaning, trash clearance and cot setup remain with Housekeeping. A simple check configured for Maintenance falls back to Housekeeping when Maintenance is unavailable, then Front Office when both are unavailable. Repairs remain with Maintenance; off-duty repair requests escalate the conversation to Front Office for assistance, without promising a repair time. Hazards always require immediate Front Office review. Portable heater availability keeps its existing separate review workflow.
+Repairs remain with Maintenance; off-duty repair requests alert Front Office for guest assistance. Hazards always need immediate review. Front Office cannot complete a repair through the shared-simple-task permission. Cleaning, trash clearance and cot setup remain with Housekeeping. Portable heater availability keeps its existing separate review workflow.
 
-Settings use the existing hotel `technicalTaskRouting` JSON field; no database migration is required. Deploy backend and frontend together, then configure each hotel's hours.
+Apply migration `20261211000000_front_office_task_assistance`, regenerate Prisma, and deploy backend and frontend together. The task flag defaults to false for existing work; new requests use the manager's configured hours. Legacy availability settings no longer affect routing. No scheduled job is required to carry work forward: department ownership remains intact until completion.
 
 ## Daily workflow
 

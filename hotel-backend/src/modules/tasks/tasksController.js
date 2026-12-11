@@ -1,4 +1,6 @@
 import { maintenanceOperations } from '../maintenance/runtime.js';
+import { isFrontOfficeAssistTask } from './technicalRouting.js';
+import { assertUnblocked } from '../operations/blockers.js';
 import { createGuestTask, guestWorkStatusChanged, handoffLock } from '../operations/guestHandoffs.js';
 import { prisma } from '../../config/database.js';
 import { errorResponse, successResponse } from '../../utils/response.js';
@@ -159,7 +161,7 @@ export const updateTaskStatus = async (req, res, next) => {
     }
     if (existing.department === 'Maintenance') {
       if (assignee !== undefined) return errorResponse(res, 'Use Maintenance Assignments to choose a registered technician', 400);
-      try { return successResponse(res, await maintenanceOperations.updateStatus(req.user, 'task', id, req.body)); }
+      try { return successResponse(res, await maintenanceOperations.updateStatus(req.user, 'task', id, { ...req.body, version: req.body.version ?? existing.version })); }
       catch (error) { if (error.status) return errorResponse(res, error.message, error.status); throw error; }
     }
 
@@ -171,6 +173,10 @@ export const updateTaskStatus = async (req, res, next) => {
       await handoffLock(tx, hotelId);
       const fresh = await tx.task.findFirst({ where: { id, hotelId } });
       if (!fresh || fresh.version !== existing.version) throw Object.assign(new Error('Task changed; refresh first'), { status: 409 });
+      if (isFrontOfficeAssistTask(fresh)) {
+        if (req.user.role === 'front-office' && (status !== 'Completed' || assignee !== undefined)) throw Object.assign(new Error('Complete the shared request only when handled; otherwise leave it open for the department'), { status: 400 });
+        await assertUnblocked(tx, hotelId, 'task', [id]);
+      }
       if (!['manager', 'front-office', 'housekeeping'].includes(req.user.role) || (req.user.role === 'housekeeping' && fresh.department !== 'Housekeeping')) throw Object.assign(new Error('Department access required'), { status: 403 });
       if (status && !['New', 'Assigned', 'In Progress', 'Waiting', 'Escalated', 'Completed'].includes(status)) throw Object.assign(new Error('Invalid status'), { status: 400 });
       if (fresh.upsellOfferId && status === 'Completed' && !fresh.room) throw Object.assign(new Error('Assign a reservation room before completing preparation'), { status: 409 });
@@ -191,7 +197,7 @@ export const updateTaskStatus = async (req, res, next) => {
       },
       include: { trail: true },
       });
-      await guestWorkStatusChanged(tx, 'task', fresh, status || fresh.status, req.user.id);
+      await guestWorkStatusChanged(tx, 'task', fresh, status || fresh.status, req.user.id, { completedByFrontOffice: req.user.role === 'front-office' });
       return saved;
     }, { timeout: 30000 });
 
@@ -208,6 +214,7 @@ export const updateTaskStatus = async (req, res, next) => {
     });
 
     realtimeService.broadcastToHotel(hotelId, 'handoffs:updated', { refresh: true });
+    realtimeService.broadcastToHotel(hotelId, 'reports:updated', { refresh: true });
     return successResponse(res, updated, 'Task status updated');
   } catch (error) {
     if (error.status) return errorResponse(res, error.message, error.status);

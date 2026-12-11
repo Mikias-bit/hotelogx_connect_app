@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isFrontOfficeAssistTask } from '../tasks/technicalRouting.js';
 import { planData, invalidateTaskRoomApprovals } from '../reports/housekeepingPlan.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -73,14 +74,14 @@ export async function ensureGuestHandoff(db, kind, work, actor, { force = false,
 }
 
 // Called under the shared hotel lock, in the same transaction as department status.
-export async function guestWorkStatusChanged(db, kind, before, status, actor) {
+export async function guestWorkStatusChanged(db, kind, before, status, actor, { completedByFrontOffice = false } = {}) {
   if (before.status === status || (status !== 'Completed' && before.status !== 'Completed')) return;
   const row = await ensureGuestHandoff(db, kind, before, actor);
   if (!row) return;
   if (status === 'Completed') {
-    if (kind === 'task' && isDeskOwnedRequest(before)) {
-      const saved = await db.guestHandoff.update({ where: { id: row.id }, data: { workCompletedAt: new Date(), workCompletedBy: actor, state: 'resolved', resolvedAt: new Date(), resolvedBy: actor, resolutionNote: 'Front Office completed its own request; no department handoff required.', version: { increment: 1 } } });
-      await event(db, saved, actor, 'Front Office request completed', 'Desk-owned work completed; no separate department handoff or guest contact is implied.');
+    if (kind === 'task' && (isDeskOwnedRequest(before) || (completedByFrontOffice && isFrontOfficeAssistTask(before)))) {
+      const saved = await db.guestHandoff.update({ where: { id: row.id }, data: { workCompletedAt: new Date(), workCompletedBy: actor, state: 'resolved', resolvedAt: new Date(), resolvedBy: actor, resolutionNote: 'Front Office completed the request; no department handoff required.', version: { increment: 1 } } });
+      await event(db, saved, actor, 'Front Office request completed', 'Front Office completed the work; no separate department handoff or guest contact is implied.');
       return;
     }
     const saved = await db.guestHandoff.update({ where: { id: row.id }, data: { workCompletedAt: new Date(), workCompletedBy: actor, state: 'handoff', resolvedAt: null, resolvedBy: null, resolutionNote: null, version: { increment: 1 } } });

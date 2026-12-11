@@ -1,7 +1,7 @@
 import { MAINTENANCE_PATTERNS, isMaintenanceRequest, maintenanceContext, maintenanceStayDecision, saveMaintenanceReview, maintenanceAcknowledgment } from './maintenanceStayCheck.js';
 import { checkGuestSafety, recordSafetyDecision, guestSafetyInstructions } from './guestSafety.js';
 import { redactSensitiveText } from '../pms/guestToolSafety.js';
-import { routeTechnicalRequest, deliveryDepartment, departmentAvailable } from '../tasks/technicalRouting.js';
+import { routeTechnicalRequest, deliveryRouting, departmentAvailable } from '../tasks/technicalRouting.js';
 import { roomBindingMethods, verifiedStayRoom } from './verifiedStayRoom.js';
 import { basicDelivery, deliveryContext, matchDeliveryStay, deliveryUnavailable } from './deliveryStayCheck.js';
 import { createHotelInformationAnswerer } from './hotelInformation.js';
@@ -678,7 +678,7 @@ export async function processGuestMessageAI({
       const taskId = `t-${crypto.randomUUID()}`;
       const routingHotel = await database.hotel.findUnique({ where: { id: effectiveHotelId }, select: { technicalTaskRouting: true, timezone: true } });
       const routing = routeTechnicalRequest(messageText, routingHotel?.technicalTaskRouting, routingHotel?.timezone);
-      const maintenanceUnavailable = routing.department === 'Maintenance' && !departmentAvailable('Maintenance', routingHotel?.technicalTaskRouting, routingHotel?.timezone);
+      const maintenanceUnavailable = routing.department === 'Maintenance' && !routing.frontOfficeAssist && !departmentAvailable('Maintenance', routingHotel?.technicalTaskRouting, routingHotel?.timezone);
 
       // Route the checked request without promising dispatch or a visit time.
       const task = await createGuestTask(database, {
@@ -690,6 +690,7 @@ export async function processGuestMessageAI({
           room,
           guest: guestName,
           department: routing.department,
+          frontOfficeAssist: !!routing.frontOfficeAssist,
           technicalCategory: routing.category,
           priority: routing.priority,
           status: 'New',
@@ -713,7 +714,9 @@ export async function processGuestMessageAI({
       });
 
       if (!task || routing.urgent || maintenanceUnavailable) await saveMaintenanceReview(database, { hotelId: effectiveHotelId, conversationId, messageText, urgent: routing.urgent, offDuty: maintenanceUnavailable });
-      const aiReplyBody = maintenanceAcknowledgment(task, room);
+      const aiReplyBody = routing.frontOfficeAssist && task
+        ? `I have recorded your request for room ${room}. Front Office can help while ${routing.department} is off duty; the request also remains with ${routing.department} until completed.`
+        : maintenanceAcknowledgment(task, room);
 
       if (policy.requiresApproval) {
         return {
@@ -783,7 +786,8 @@ export async function processGuestMessageAI({
 
       const routingHotel = await database.hotel.findUnique({ where: { id: effectiveHotelId }, select: { technicalTaskRouting: true, timezone: true } });
       const isDelivery = !['Room cleaning service', 'Baby cot setup', 'Trash clearance'].includes(pattern.item);
-      const department = pattern.department || (isDelivery ? deliveryDepartment(routingHotel?.technicalTaskRouting, routingHotel?.timezone) : 'Housekeeping');
+      const routing = isDelivery && !pattern.department ? deliveryRouting(routingHotel?.technicalTaskRouting, routingHotel?.timezone) : { department: pattern.department || 'Housekeeping', frontOfficeAssist: false };
+      const { department, frontOfficeAssist } = routing;
       const itemTitle = `${pattern.item} — Room ${room}`;
       const taskId = `t-${crypto.randomUUID()}`;
       const dueTime = getDueTime(pattern.priority === 'High' ? 15 : 25);
@@ -798,7 +802,8 @@ export async function processGuestMessageAI({
           room,
           guest: guestName,
           department,
-          ...(department === 'Front Office' && isDelivery && !pattern.department ? { technicalCategory: 'guest_delivery' } : {}),
+          frontOfficeAssist,
+          ...(isDelivery && !pattern.department ? { technicalCategory: 'guest_delivery' } : {}),
           priority: pattern.priority,
           status: 'New',
           createdAt: new Date().toISOString(),
@@ -863,7 +868,7 @@ export async function processGuestMessageAI({
       const aiReplyBody = task && pattern.department === 'Front Office'
         ? `Thank you. I have recorded a request for Front Office to check whether a portable heater can be provided for room ${room}. Availability and delivery have not yet been confirmed.`
         : task
-        ? `Thank you. I have recorded your request for ${pattern.item.toLowerCase()} for room ${room} for ${department} to review.`
+        ? `Thank you. I have recorded your request for ${pattern.item.toLowerCase()} for room ${room} for ${frontOfficeAssist ? 'Front Office to help while Housekeeping is off duty. It also remains with Housekeeping until completed' : department + ' to review'}.`
         : 'I could not record the housekeeping request. Please contact Front Office so they can help arrange it.';
 
       if (policy.requiresApproval) {

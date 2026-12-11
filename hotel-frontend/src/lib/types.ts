@@ -159,6 +159,7 @@ export interface Conversation {
 
 export interface Task {
   technicalCategory?: string;
+  frontOfficeAssist?: boolean;
   version?: number;
   upsellOfferId?: string;
   blockers?: OperationalBlocker[];

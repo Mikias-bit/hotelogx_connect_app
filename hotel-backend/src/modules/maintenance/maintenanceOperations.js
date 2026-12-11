@@ -3,6 +3,7 @@ import { guestWorkStatusChanged } from '../operations/guestHandoffs.js';
 import { repairStatusChanged } from '../reports/housekeepingRepairs.js';
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { workerNavigationIds } from '../whatsapp/workerNavigation.js';
+import { isFrontOfficeAssistTask } from '../tasks/technicalRouting.js';
 
 export function fail(message, status = 400) { throw Object.assign(new Error(message), { status }); }
 const kinds = ['issue', 'task'];
@@ -150,13 +151,15 @@ export function createMaintenanceOperations({ db, send, broadcast = () => {}, en
     publish(user.hotelId); return result;
   }
   async function updateStatus(user, kind, id, { status, note = '', version } = {}) {
-    requireManager(user);
+    const desk = user?.role === 'front-office' && !!user?.hotelId;
+    if (!desk) requireManager(user);
     status = openStatus(status);
     if (!kinds.includes(kind) || !['Open', 'In Progress', 'Completed', 'Waiting Parts', 'Escalated'].includes(status) || typeof note !== 'string' || note.length > 2000) fail('Choose a valid maintenance status and note. Acceptance is recorded from the technician.');
     const result = await db.$transaction(async tx => {
       await lock(tx, user.hotelId);
       const row = await tx[kind].findFirst({ where: scope(user.hotelId, kind, { id }) });
       if (!row) fail('Maintenance task not found', 404);
+      if (desk && (kind !== 'task' || !isFrontOfficeAssistTask(row) || status !== 'Completed')) fail('Front Office can only complete shared simple requests', 403);
       if (version !== undefined && version !== row.version) fail('Task changed. Refresh before updating.', 409);
       await assertUnblocked(tx, user.hotelId, kind, [id]);
       const data = { ...(kind === 'issue' && row.status === 'Completed' && status !== 'Completed' ? { repairCycle: { increment: 1 }, followUpTaskId: null } : {}), status: storedStatus(kind, status), completedAt: status === 'Completed' ? now() : null, version: { increment: 1 },
@@ -166,7 +169,7 @@ export function createMaintenanceOperations({ db, send, broadcast = () => {}, en
       await tx[kind].updateMany({ where: scope(user.hotelId, kind, { id, version: row.version }), data });
       if (status === 'Waiting Parts') await draftBlocker(tx, { hotelId: user.hotelId, kind, work: row, type: 'parts', actor: user.id, requestKey: `parts-${randomUUID()}`, description: note.trim() });
       if (kind === 'issue') await repairStatusChanged(tx, row, status, user.id);
-      await guestWorkStatusChanged(tx, kind, row, status, user.id);
+      await guestWorkStatusChanged(tx, kind, row, status, user.id, { completedByFrontOffice: desk });
       await audit(tx, { ...row, kind }, user.id, `Staff marked ${status}${note ? ': ' + note : ''}`, 'dashboard');
       return tx[kind].findFirst({ where: scope(user.hotelId, kind, { id }), include: include(kind) });
     }, { timeout: 30000 });

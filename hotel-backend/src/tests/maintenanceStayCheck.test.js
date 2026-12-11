@@ -106,8 +106,8 @@ test('actual AI flow creates a maintenance task only after a live match, and esc
     { text: 'My lamp is not working', department: 'Housekeeping' },
     { text: 'My TV is not working', department: 'Front Office' },
     { text: 'My Wi-Fi is not working', department: 'Front Office' },
-    { text: 'My remote is not working', department: 'Front Office', unavailable: true },
-    { text: 'My remote has a dead battery', department: 'Front Office', unavailable: true },
+    { text: 'My remote is not working', department: 'Housekeeping', unavailable: true },
+    { text: 'My remote has a dead battery', department: 'Housekeeping', unavailable: true },
     { text: 'My lamp is not working', department: 'Front Office', configured: true },
     { text: 'My AC is not working', department: 'Maintenance', verified: 'staff' },
     { text: 'My AC is not working', department: 'Maintenance', offDuty: true },
@@ -117,8 +117,8 @@ test('actual AI flow creates a maintenance task only after a live match, and esc
   ]) for (const failSave of [false, true]) {
     const f = fixture();
     f.db.pmsIntegration.findUnique = async () => ({ provider: 'mews', status: 'connected', propertyId: 'enterprise', baseUrl: 'https://api.mews.com', accessTokenEncrypted: 'test-access-token', clientTokenEncrypted: 'test-client-token' });
-    if (scenario.unavailable || scenario.configured) f.db.hotel.findUnique = async () => ({ aiMode: 'Autonomous', technicalTaskRouting: { housekeepingAvailable: !scenario.unavailable, ...(scenario.configured ? { lamp_check: 'Front Office' } : {}) } });
-    if (scenario.offDuty) f.db.hotel.findUnique = async () => ({ aiMode: 'Autonomous', timezone: 'Europe/Amsterdam', technicalTaskRouting: { availabilityOverrides: { Maintenance: { available: false, until: new Date(Date.now() + 3600000).toISOString() } } } });
+    if (scenario.unavailable || scenario.configured) f.db.hotel.findUnique = async () => ({ aiMode: 'Autonomous', timezone: 'UTC', technicalTaskRouting: { departmentHours: { Housekeeping: { enabled: !!scenario.unavailable, start: '00:00', end: '00:00', days: [(new Date().getUTCDay() + 1) % 7] } }, ...(scenario.configured ? { lamp_check: 'Front Office' } : {}) } });
+    if (scenario.offDuty) f.db.hotel.findUnique = async () => ({ aiMode: 'Autonomous', timezone: 'UTC', technicalTaskRouting: { departmentHours: { Maintenance: { enabled: true, start: '00:00', end: '00:00', days: [(new Date().getUTCDay() + 1) % 7] } } } });
     if (scenario.verified) f.db.pmsConversationBinding.findFirst = async () => ({ hotelId: 'h', reservationId: 'stay', customerId: 'customer', verificationMethod: scenario.verified, expiresAt: new Date(Date.now() + 86400000) });
     f.db.$transaction = async fn => fn(f.db);
     f.db.$executeRaw = async () => {};
@@ -137,8 +137,9 @@ test('actual AI flow creates a maintenance task only after a live match, and esc
     } else {
       assert.equal(f.tasks.length, 1); assert.equal(f.tasks[0].room, '405');
       assert.equal(f.tasks[0].department, scenario.department, scenario.text);
+      if (scenario.unavailable) assert.equal(f.tasks[0].frontOfficeAssist, true);
       if (!scenario.verified) assert.match(f.tasks[0].detail, /sender not verified/);
-      assert.equal(f.escalations.length, scenario.urgent || scenario.offDuty ? 1 : 0); assert.match(result.replyText, /recorded a (?:maintenance )?request/);
+      assert.equal(f.escalations.length, scenario.urgent || scenario.offDuty ? 1 : 0); assert.match(result.replyText, /recorded (?:a (?:maintenance )?request|your request)/);
       if (scenario.offDuty) { assert.equal(result.aiStatus, 'escalated'); assert.match(f.tasks[0].detail, /off duty/); assert.equal(f.tasks[0].due, undefined); }
       if (scenario.urgent) { assert.equal(f.tasks[0].priority, 'Urgent'); assert.equal(result.aiStatus, 'escalated'); }
     }

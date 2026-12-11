@@ -11,15 +11,17 @@ test('desk-owned deliveries and checks do not create a handoff, even with explic
   }
 });
 
-test('completing an existing desk check resolves legacy follow-up without claiming guest contact', async () => {
+test('Front Office completion resolves shared deliveries and checks without claiming guest contact', async () => {
+  for (const [department, technicalCategory] of [['Front Office', 'remote_batteries'], ['Housekeeping', 'guest_delivery'], ['Maintenance', 'remote_batteries']]) {
   let saved;
   const db = {
     guestHandoff: { findUnique: async () => ({ id: 'f', hotelId: 'h', workKind: 'task', workId: 't', cycle: 0 }), update: async ({ data }) => (saved = { id: 'f', workKind: 'task', workId: 't', ...data }) },
     guestHandoffEvent: { create: async () => {} }, taskTrail: { create: async () => {} },
   };
-  await guestWorkStatusChanged(db, 'task', { id: 't', hotelId: 'h', department: 'Front Office', technicalCategory: 'remote_batteries', status: 'New' }, 'Completed', 'desk');
+  await guestWorkStatusChanged(db, 'task', { id: 't', hotelId: 'h', department, technicalCategory, frontOfficeAssist: true, status: 'New' }, 'Completed', 'desk', { completedByFrontOffice: true });
   assert.equal(saved.state, 'resolved'); assert.equal(saved.resolvedBy, 'desk');
   assert.equal(saved.contactedAt, undefined); assert.equal(saved.foInformedAt, undefined);
+  }
 });
 
 test('only Front Office and managers can confirm contact or resolve a guest issue', async () => {

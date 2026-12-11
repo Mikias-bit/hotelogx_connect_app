@@ -1,0 +1,1 @@
+ALTER TABLE "Task" ADD COLUMN "frontOfficeAssist" BOOLEAN NOT NULL DEFAULT false;

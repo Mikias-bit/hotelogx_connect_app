@@ -51,7 +51,9 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
     finally { setTransferring(false); }
   }
   const timezone = useApp(s => s.hotelProfile.timezone);
-  const canUpdate = !(task.upsellOfferId && (!task.room || (user?.role === "housekeeping" && task.department !== "Housekeeping"))) && task.department !== "Maintenance" && !task.stale && !task.carryReviewRequired && !task.blockers?.length && !task.sourceReviewRequired && !(task.notBefore && +new Date(task.notBefore) > Date.now()) && !(['Daily report', 'Operational change'].includes(task.source) && task.department === 'Housekeeping' && user?.role === 'front-office');
+  const sharedRequest = !!task.frontOfficeAssist && ['guest_delivery', 'remote_batteries', 'lamp_check', 'tv_help', 'wifi_help'].includes(task.technicalCategory || '');
+  const deskAssisting = sharedRequest && user?.role === 'front-office';
+  const canUpdate = !(task.upsellOfferId && (!task.room || (user?.role === "housekeeping" && task.department !== "Housekeeping"))) && (task.department !== "Maintenance" || deskAssisting) && !task.stale && !task.carryReviewRequired && !task.blockers?.length && !task.sourceReviewRequired && !(task.notBefore && +new Date(task.notBefore) > Date.now()) && !(['Daily report', 'Operational change'].includes(task.source) && task.department === 'Housekeeping' && user?.role === 'front-office');
   const SourceIcon = (task?.source ? sourceIcon[task.source] : undefined) ?? DefaultSourceIcon;
   const done = task?.status === "Completed";
   return (
@@ -84,6 +86,7 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
             {showDepartment && <Badge tone="mute">{task.department}</Badge>}
           </div>
           {showGuestFollowUp && !(task.department === 'Front Office' && ['guest_delivery', 'remote_batteries', 'lamp_check', 'tv_help', 'wifi_help'].includes(task.technicalCategory || '')) && (!task.id.startsWith('rt-') || task.department === 'Housekeeping') && <GuestHandoffWork kind={task.id.startsWith('rt-') ? 'report' : 'task'} id={task.id} conversationId={task.conversationId} />}
+          {sharedRequest && !done && <p className="mt-1 text-xs text-ink-3">Front Office can help after hours. If not handled, leave open for {task.department}'s next shift. Completing this task updates both departments.</p>}
           {task.upsellOfferId && !task.room && <p className="text-sm text-amber-700">Waiting for reservation room assignment</p>}
           {task.detail && <p className={cn("mt-1 text-[12.5px] text-ink-3", task.upsellOfferId || task.technicalCategory ? "whitespace-pre-line" : "line-clamp-1")}>{task.detail}</p>}
           {done && <p className="mt-1 text-xs text-ink-3">Completed {dateLabel(task.completedAt, timezone)}</p>}
@@ -118,7 +121,7 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
         </Badge>
         {!done && canUpdate && (
           <div className="flex gap-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
-            {task.status !== "In Progress" && (
+            {task.status !== "In Progress" && !deskAssisting && (
               <Button size="sm" variant="quiet" onClick={() => setTaskStatus(task.id, "In Progress")}>
                 Start
               </Button>

@@ -238,6 +238,7 @@ model Message {
 }
 
 model Task {
+  frontOfficeAssist Boolean @default(false)
   technicalCategory String?
   upsellOfferId String? @unique
   id             String      @id

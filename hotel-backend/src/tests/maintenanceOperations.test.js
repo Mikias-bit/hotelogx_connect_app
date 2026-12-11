@@ -31,3 +31,50 @@ test('assignment inputs and API access fail closed before database or provider u
     assert.equal(called, 1);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+function sharedTaskFixture(overrides = {}) {
+  const row = { id: 'shared', hotelId: 'hotel-a', department: 'Maintenance', technicalCategory: 'remote_batteries', frontOfficeAssist: true, status: 'New', version: 0, ...overrides };
+  const handoff = { id: 'follow-up', hotelId: 'hotel-a', workKind: 'task', workId: row.id, cycle: 0, state: 'open' };
+  const broadcasts = [];
+  const db = {
+    $executeRaw: async () => {},
+    task: {
+      findFirst: async ({ where }) => where.id === row.id && where.hotelId === row.hotelId ? { ...row } : null,
+      updateMany: async ({ where, data }) => { assert.equal(where.version, row.version); const { version, ...fields } = data; Object.assign(row, fields); row.version += version.increment; return { count: 1 }; },
+    },
+    operationalBlocker: { findFirst: async () => null },
+    guestHandoff: { findUnique: async () => handoff, update: async ({ data }) => Object.assign(handoff, data) },
+    guestHandoffEvent: { create: async () => {} }, taskTrail: { create: async () => {} },
+  };
+  db.$transaction = async fn => fn(db);
+  return { row, handoff, db, broadcasts, service: createMaintenanceOperations({ db, send: () => assert.fail('No dispatch'), broadcast: (...args) => broadcasts.push(args) }) };
+}
+const desk = { id: 'desk', role: 'front-office', hotelId: 'hotel-a' };
+test('Front Office completes the same department-owned simple task and resolves its follow-up', async () => {
+  const f = sharedTaskFixture();
+  assert.equal(f.row.status, 'New'); assert.equal(f.row.department, 'Maintenance');
+  const result = await f.service.updateStatus(desk, 'task', 'shared', { status: 'Completed', version: 0 });
+  assert.equal(result.status, 'Completed'); assert.equal(result.department, 'Maintenance');
+  assert.equal(f.row.id, 'shared'); assert.equal(f.handoff.state, 'resolved');
+  assert.equal(f.handoff.resolvedBy, 'desk'); assert.equal(f.handoff.contactedAt, undefined);
+  assert(f.broadcasts.some(([, name]) => name === 'maintenance:updated'));
+  await assert.rejects(f.service.updateStatus({ ...desk, role: 'maintenance' }, 'task', 'shared', { status: 'Completed', version: 0 }), /changed/);
+});
+test('unfinished shared tasks remain available to Maintenance and retain normal department handoff', async () => {
+  const f = sharedTaskFixture();
+  const result = await f.service.updateStatus({ ...desk, role: 'maintenance' }, 'task', 'shared', { status: 'Completed', version: 0 });
+  assert.equal(result.department, 'Maintenance'); assert.equal(f.handoff.state, 'handoff');
+});
+test('Front Office cannot complete repairs, ordinary maintenance, blocked or foreign tasks', async () => {
+  for (const change of [{ technicalCategory: 'repair' }, { technicalCategory: 'hazard' }, { frontOfficeAssist: false }]) {
+    const f = sharedTaskFixture(change);
+    await assert.rejects(f.service.updateStatus(desk, 'task', 'shared', { status: 'Completed' }), { status: 403 });
+    assert.equal(f.row.status, 'New');
+  }
+  const f = sharedTaskFixture();
+  await assert.rejects(f.service.updateStatus({ ...desk, hotelId: 'other' }, 'task', 'shared', { status: 'Completed' }), { status: 404 });
+  await assert.rejects(f.service.updateStatus(desk, 'task', 'shared', { status: 'In Progress' }), { status: 403 });
+  f.db.operationalBlocker.findFirst = async () => ({ type: 'parts' });
+  await assert.rejects(f.service.updateStatus(desk, 'task', 'shared', { status: 'Completed' }), { status: 409 });
+  assert.equal(f.row.status, 'New');
+});

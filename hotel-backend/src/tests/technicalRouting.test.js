@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routeTechnicalRequest, technicalSettings, departmentAvailable, deliveryDepartment } from '../modules/tasks/technicalRouting.js';
+import { routeTechnicalRequest, technicalSettings, departmentAvailable, deliveryRouting } from '../modules/tasks/technicalRouting.js';
 import { createTechnicalOperations } from '../modules/tasks/technicalOperations.js';
 
-test('simple checks follow hotel preferences and explicit Housekeeping availability', () => {
+test('simple checks retain their responsible department', () => {
   for (const [text, category, department] of [['remote not working', 'remote_batteries', 'Housekeeping'], ['lamp not working', 'lamp_check', 'Housekeeping'], ['TV not working', 'tv_help', 'Front Office'], ['Wi-Fi not working', 'wifi_help', 'Front Office']]) {
     assert.equal(routeTechnicalRequest(text).category, category);
     assert.equal(routeTechnicalRequest(text).department, department);
     assert.equal(routeTechnicalRequest(text, { [category]: 'Front Office' }).department, 'Front Office');
-    assert.equal(routeTechnicalRequest(text, { [category]: 'Housekeeping', housekeepingAvailable: false }).department, 'Front Office');
+    assert.equal(routeTechnicalRequest(text, { [category]: 'Housekeeping' }).department, 'Housekeeping');
   }
   assert.equal(technicalSettings({ lamp_check: 'Guest' }).lamp_check, 'Housekeeping');
 });
@@ -65,14 +65,12 @@ test('transfer rejects cross-hotel, wrong-role, stale, completed, unrelated and 
     assert.equal(f.task.version, 3); assert.equal(f.events.length, 0);
   }
 });
-test('managers configure routing; the desk can only change availability without losing preferences', async () => {
+test('only managers configure hours and routing', async () => {
   const f = fixture(), manager = { ...user, role: 'manager' }, desk = { ...user, role: 'front-office' };
   await f.service.settings(manager, { lamp_check: 'Front Office' });
-  assert.equal(f.hotel.technicalTaskRouting.housekeepingAvailable, false);
-  await f.service.settings(desk, { housekeepingAvailable: true }, true);
   assert.equal(f.hotel.technicalTaskRouting.lamp_check, 'Front Office');
   await assert.rejects(f.service.settings(desk, { lamp_check: 'Housekeeping' }), /Access denied/);
-  await assert.rejects(f.service.settings(desk, { lamp_check: 'Housekeeping' }, true), /Invalid/);
+  await assert.rejects(f.service.settings(manager, { availabilityOverrides: {} }), /Invalid/);
   await assert.rejects(f.service.settings(manager, { lamp_check: 'Invalid' }), /Invalid/);
 });
 
@@ -81,39 +79,35 @@ test('hotel local hours route deliveries and simple checks at shift boundaries',
     Maintenance: { enabled: true, start: '08:00', end: '17:00', days: [5] },
     Housekeeping: { enabled: true, start: '08:00', end: '18:00', days: [5] },
   } };
-  for (const [utc, expected] of [['15:59', 'Maintenance'], ['16:00', 'Housekeeping'], ['17:00', 'Front Office']]) {
+  for (const [utc, expected] of [['15:59', false], ['16:00', true], ['17:00', true]]) {
     const now = new Date(`2026-12-11T${utc}:00Z`);
-    assert.equal(routeTechnicalRequest('remote battery dead', settings, 'Europe/Amsterdam', now).department, expected);
+    const routed = routeTechnicalRequest('remote battery dead', settings, 'Europe/Amsterdam', now);
+    assert.equal(routed.department, 'Maintenance');
+    assert.equal(routed.frontOfficeAssist, expected);
     assert.equal(routeTechnicalRequest('AC not working', settings, 'Europe/Amsterdam', now).department, 'Maintenance');
     assert.equal(routeTechnicalRequest('sparks from remote', settings, 'Europe/Amsterdam', now).urgent, true);
   }
-  assert.equal(deliveryDepartment(settings, 'Europe/Amsterdam', new Date('2026-12-11T17:00:00Z')), 'Front Office');
-  assert.equal(deliveryDepartment(settings, 'America/New_York', new Date('2026-12-11T17:00:00Z')), 'Housekeeping');
-  assert.equal(deliveryDepartment(settings, 'Europe/Amsterdam', new Date('2026-12-12T10:00:00Z')), 'Front Office');
+  assert.equal(deliveryRouting(settings, 'Europe/Amsterdam', new Date('2026-12-11T17:00:00Z')).frontOfficeAssist, true);
+  assert.equal(deliveryRouting(settings, 'America/New_York', new Date('2026-12-11T17:00:00Z')).frontOfficeAssist, false);
+  assert.equal(deliveryRouting(settings, 'Europe/Amsterdam', new Date('2026-12-12T10:00:00Z')).department, 'Housekeeping');
 });
 
-test('overnight shifts, DST and temporary overrides use the hotel calendar', () => {
+test('overnight shifts and DST use the hotel calendar; legacy overrides are ignored', () => {
   const settings = { departmentHours: { Housekeeping: { enabled: true, start: '22:00', end: '06:00', days: [6] } } };
   for (const utc of ['2026-10-24T20:00:00Z', '2026-10-25T00:30:00Z', '2026-10-25T01:30:00Z']) assert.equal(departmentAvailable('Housekeeping', settings, 'Europe/Amsterdam', new Date(utc)), true);
   const now = new Date('2026-10-25T05:00:00Z');
   assert.equal(departmentAvailable('Housekeeping', settings, 'Europe/Amsterdam', now), false);
   settings.availabilityOverrides = { Housekeeping: { available: true, until: '2026-10-25T06:00:00Z' } };
-  assert.equal(departmentAvailable('Housekeeping', settings, 'Europe/Amsterdam', now), true);
+  assert.equal(departmentAvailable('Housekeeping', settings, 'Europe/Amsterdam', now), false);
   assert.equal(departmentAvailable('Housekeeping', settings, 'Europe/Amsterdam', new Date('2026-10-25T06:00:00Z')), false);
 });
 
-test('hours and expiring overrides preserve the other department and reject invalid settings', async () => {
+test('hours preserve the other department and reject invalid settings', async () => {
   const f = fixture(), manager = { ...user, role: 'manager' }, desk = { ...user, role: 'front-office' };
   const hours = { enabled: true, start: '08:00', end: '17:00', days: [1, 2, 3, 4, 5] };
   await f.service.settings(manager, { departmentHours: { Housekeeping: hours } });
   await f.service.settings(manager, { departmentHours: { Maintenance: { ...hours, end: '18:00' } } });
   assert.deepEqual(f.hotel.technicalTaskRouting.departmentHours.Housekeeping, hours);
-  const override = { available: false, until: new Date(Date.now() + 3600000).toISOString() };
-  await f.service.settings(desk, { availabilityOverrides: { Maintenance: override } }, true);
-  await f.service.settings(desk, { availabilityOverrides: { Housekeeping: override } }, true);
-  await f.service.settings(desk, { availabilityOverrides: { Housekeeping: null } }, true);
-  assert.deepEqual(f.hotel.technicalTaskRouting.availabilityOverrides.Maintenance, override);
-  await assert.rejects(f.service.settings(desk, { departmentHours: { Housekeeping: hours } }, true), /Invalid/);
+  await assert.rejects(f.service.settings(desk, { departmentHours: { Housekeeping: hours } }), /Access denied/);
   for (const change of [{ end: '25:00' }, { days: [] }, { days: [7] }, { enabled: 'yes' }]) await assert.rejects(f.service.settings(manager, { departmentHours: { Housekeeping: { ...hours, ...change } } }), /valid/);
-  await assert.rejects(f.service.settings(desk, { availabilityOverrides: { Maintenance: { ...override, until: new Date(Date.now() - 1).toISOString() } } }, true), /expire/);
 });
