@@ -10,6 +10,8 @@ export const basicDelivery = text => !!housekeepingDelivery(text) && !/\b(key|ac
 
 export function deliveryDetails(text, answer = false) {
   const roomMatch = /\broom(?:\s+number)?\s*(?:is\s*)?#?\s*([\d]{1,5}[a-z]?)\b/i.exec(text)
+    || /\b(\d{1,5}[a-z]?)\s+room\b/i.exec(text)
+    || /\b(?:staying|checked in)\s+(?:in|at)\s+(?:room\s+)?(\d{1,5}[a-z]?)\b/i.exec(text)
     || (answer ? /^\s*#?(\d{1,5}[a-z]?)\b/i.exec(text) : null);
   const room = roomMatch?.[1];
   const explicit = /(?:\b(?:reservation|booking)\s+(?:is\s+)?(?:under|name(?:\s+is)?)|\bunder(?:\s+the\s+name(?:\s+of)?)?|\b(?:my\s+)?name\s+is)\s*[:,-]?\s*(.+)$/i.exec(text);

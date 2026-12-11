@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { validateGuestToolArguments, guestToolResult } from './guestToolSafety.js';
 
 const conversationTools = new Set(['search_upsell_products', 'get_my_reservation', 'quote_upsell', 'post_accepted_upsell', 'search_booking_availability', 'quote_booking', 'create_accepted_booking']);
 const tools = new Set(['check_connection', 'get_reservations', 'get_guest_details', 'get_arrivals', 'get_departures', 'get_rooms', 'get_bills', 'get_payments', 'get_availability', 'get_products', 'get_booking_catalog', ...conversationTools]);
@@ -38,9 +39,10 @@ export function createPmsMcpClient({ env = process.env, request = fetch, identit
       { name: 'match_guest_for_verification', arguments: args }, conversationId, true),
     callConversationTool: ({ hotelId, conversationId }, name, args = {}) => {
       if (!conversationTools.has(name)) throw new Error('Tool is not allowed in guest conversations');
-      return call({ id: conversationId, hotelId, role: 'conversation' }, 'tools/call', { name, arguments: args }, conversationId, true);
+      validateGuestToolArguments(name, args);
+      return call({ id: conversationId, hotelId, role: 'conversation' }, 'tools/call', { name, arguments: args }, conversationId, true).then(result => guestToolResult(name, result));
     },
-    listConversationTools: ({ hotelId, conversationId }) => call({ id: conversationId, hotelId, role: 'conversation' }, 'tools/list', {}, conversationId, true),
+    listConversationTools: ({ hotelId, conversationId }) => call({ id: conversationId, hotelId, role: 'conversation' }, 'tools/list', {}, conversationId, true).then(result => ({ tools: (result.tools || []).filter(tool => conversationTools.has(tool.name)) })),
     callStaffConversationTool: (user, conversationId, name, args = {}) => {
       if (!['manager', 'front-office'].includes(user?.role) || !conversationTools.has(name)) throw new Error('Staff tool access denied');
       return call(user, 'tools/call', { name, arguments: args }, conversationId);

@@ -2,6 +2,18 @@
 
 Department completion and guest resolution are separate records. A technician marking a repair Completed does not confirm that the guest's problem has gone away, that Front Office has read the report, or that anyone has contacted the guest.
 
+Front Office-owned routine deliveries and simple technical checks are an exception: the desk completes these tasks directly, without handing them back to itself. New desk-owned requests do not create a guest handoff. Completing an existing desk-owned simple check resolves its legacy follow-up without claiming guest contact. Transferring an unresolved check to Maintenance creates or preserves the separate follow-up.
+
+## Department hours
+
+Managers configure Housekeeping and Maintenance working days, start/end times, and simple-check routing in **Settings → Department hours and guest request routing**. Hours use the hotel's configured timezone, including daylight-saving changes. Overnight shifts belong to their starting day; equal start/end times represent a 24-hour shift. Schedules are disabled until configured and enabled, preserving existing routing. Suggested editable hours are 08:00–17:00 daily.
+
+The desk can expand **Tasks → Department hours and temporary availability** and override availability for 1–12 hours. Overrides expire automatically; clearing one returns to the schedule (or previous availability when hours are disabled). Existing tasks retain their department.
+
+New pillows, towels, bedding and other routine item deliveries go to Front Office when Housekeeping is unavailable. Cleaning, trash clearance and cot setup remain with Housekeeping. A simple check configured for Maintenance falls back to Housekeeping when Maintenance is unavailable, then Front Office when both are unavailable. Repairs remain with Maintenance; off-duty repair requests escalate the conversation to Front Office for assistance, without promising a repair time. Hazards always require immediate Front Office review. Portable heater availability keeps its existing separate review workflow.
+
+Settings use the existing hotel `technicalTaskRouting` JSON field; no database migration is required. Deploy backend and frontend together, then configure each hotel's hours.
+
 ## Daily workflow
 
 1. Guest messages that create housekeeping or maintenance tasks automatically open a linked guest follow-up. For phone/in-person problems, select **Guest-reported problem: require Front Office follow-up** when creating a task. Existing work can be marked using **Guest-reported problem → Track guest follow-up** in the task list or maintenance work view.

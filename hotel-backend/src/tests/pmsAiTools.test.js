@@ -21,6 +21,23 @@ function setup(answers) {
   return { client, request, calls };
 }
 const call = (name, args) => ({ role: 'assistant', content: null, tool_calls: [{ id: 'call-a', type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+
+test('unsubstantiated model prose becomes neutral clarification, never an unsolicited extra or fabricated offer', async () => {
+  for (const content of ['Could you explain?', 'I cannot share that information.', 'Your extra is confirmed for 10 EUR.']) {
+    const fixture = setup([{ content }]);
+    const result = await runPmsAiTools({ ...context, ...fixture });
+    assert.match(result.replyText, /Could you clarify/);
+    assert.doesNotMatch(result.replyText, /Which extra|catalogue|confirmed|10 EUR/);
+    assert.equal(fixture.calls.length, 0);
+  }
+});
+test('not-applicable output tolerates whitespace and punctuation and unrelated booking words do not trigger upselling', async () => {
+  const fixture = setup([{ content: ' NOT_APPLICABLE.\n' }]);
+  assert.equal(await runPmsAiTools({ ...context, ...fixture }), null);
+  for (const messageText of ['The reservation website looks confusing', 'Can you add a note for the manager?', 'The cost of my trip was high']) {
+    assert.equal(await runPmsAiTools({ ...context, messageText, client: {}, request: () => assert.fail('Unrelated question reached upsell model') }), null);
+  }
+});
 test('OpenAI searches approved MCP tools then returns the exact authoritative quote', async () => {
   const fixture = setup([call('search_upsell_products', { query: 'breakfast' }), call('quote_upsell', { product_id: 'p-a', quantity: 2, consumption_utc: '2026-10-27T08:00:00Z' })]);
   const result = await runPmsAiTools({ ...context, ...fixture });

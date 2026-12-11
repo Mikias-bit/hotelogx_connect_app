@@ -1,4 +1,5 @@
 import { deliveryContext, matchDeliveryStay } from './deliveryStayCheck.js';
+import { housekeepingDelivery } from './housekeepingIntent.js';
 
 export const MAINTENANCE_PATTERNS = [
   { regex: /\b(smoke|fire|sparks?|sparking|burning smell|smell of (?:gas|burning)|gas (?:smell|leak)|exposed wir(?:e|es|ing)|electric shock|flood(?:ing)?)\b/i, issue: 'Urgent safety issue' },
@@ -12,8 +13,20 @@ export const MAINTENANCE_PATTERNS = [
 
 export const maintenanceQuestion = 'I am sorry about the problem. Please tell me your room number and the full name on the reservation so we can check your stay before arranging maintenance.';
 export const maintenanceHandoffReply = 'I could not confirm your room for this request. I have passed it to Front Office to check your stay and arrange the next steps. A technician visit has not been confirmed.';
+export function isMaintenanceRequest(text) {
+  if (MAINTENANCE_PATTERNS[0].regex.test(text)) return true;
+  if (/\b(?:remote|batter(?:y|ies))\b/i.test(text) && /\b(?:dead|flat|run out|ran out|replace|replacement)\b/i.test(text)) return true;
+  const fault = /\b(?:broken|not working|doesn.t work|isn.t working|won.t|does not work|leaks?|leaking|clogged|blocked|damaged|repair|fix|sparking|flickering|noisy|too loud|stuck|overflowing|no (?:hot water|heating|power))\b/i.test(text);
+  // Comfort is often the reason for an item request, not evidence of broken equipment.
+  if (housekeepingDelivery(text) && !fault) return false;
+  const temperatureComplaint = /\b(?:room|water|shower|heating|ac)\b.{0,30}\b(?:cold|hot|freezing)\b/i.test(text);
+  // Equipment nouns alone are often questions about hotel facilities or supplies.
+  return (fault || temperatureComplaint) && MAINTENANCE_PATTERNS.some(p => p.regex.test(text));
+}
 export function maintenanceContext(db, context, now = Date.now()) {
-  return deliveryContext(db, context, now, { isRequest: text => MAINTENANCE_PATTERNS.some(p => p.regex.test(text)), questionText: maintenanceQuestion });
+  // A new item request must not be consumed as the name answer to an old repair prompt.
+  if (housekeepingDelivery(context.messageText) && !isMaintenanceRequest(context.messageText)) return null;
+  return deliveryContext(db, context, now, { isRequest: isMaintenanceRequest, questionText: maintenanceQuestion });
 }
 
 export async function maintenanceStayDecision({ binding, room, name, lookupFailed = false, lookup = matchDeliveryStay }) {
@@ -30,12 +43,13 @@ export async function maintenanceStayDecision({ binding, room, name, lookupFaile
   return { room: checked.room, name: checked.name, evidence: 'Name and room matched in PMS for this maintenance request only; sender not verified.' };
 }
 
-export async function saveMaintenanceReview(db, { hotelId, conversationId, messageText, urgent = false }) {
+export async function saveMaintenanceReview(db, { hotelId, conversationId, messageText, urgent = false, offDuty = false }) {
   const escalation = {
     kind: urgent ? 'safety' : 'reservation_verification', department: 'Front Office', urgency: urgent ? 'Urgent' : 'High',
     raisedAt: new Date().toISOString(), reason: 'Maintenance request needs Front Office review before dispatch',
     suggested: `Check the guest's current stay and assigned room, then arrange maintenance if appropriate. No technician visit has been promised. Request: ${messageText.slice(0, 1000)}`,
   };
+  if (offDuty && !urgent) { escalation.kind = 'maintenance_off_duty'; escalation.reason = 'Maintenance is off duty; Front Office assistance required'; escalation.suggested = `Review the guest request and arrange assistance or an alternative. The repair stays with Maintenance; no visit time is confirmed. Request: ${messageText.slice(0, 1000)}`; }
   if (urgent) { escalation.reason = 'Urgent safety issue needs immediate Front Office review'; escalation.suggested = `Immediately review and coordinate a safe response with Maintenance. Request: ${messageText.slice(0, 1000)}`; }
   const updated = await db.conversation.updateMany({ where: { id: conversationId, guest: { hotelId } },
     data: { aiStatus: 'escalated', escalation: JSON.stringify(escalation) } });

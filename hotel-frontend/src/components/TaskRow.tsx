@@ -83,7 +83,7 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
             <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
             {showDepartment && <Badge tone="mute">{task.department}</Badge>}
           </div>
-          {showGuestFollowUp && (!task.id.startsWith('rt-') || task.department === 'Housekeeping') && <GuestHandoffWork kind={task.id.startsWith('rt-') ? 'report' : 'task'} id={task.id} conversationId={task.conversationId} />}
+          {showGuestFollowUp && !(task.department === 'Front Office' && ['guest_delivery', 'remote_batteries', 'lamp_check', 'tv_help', 'wifi_help'].includes(task.technicalCategory || '')) && (!task.id.startsWith('rt-') || task.department === 'Housekeeping') && <GuestHandoffWork kind={task.id.startsWith('rt-') ? 'report' : 'task'} id={task.id} conversationId={task.conversationId} />}
           {task.upsellOfferId && !task.room && <p className="text-sm text-amber-700">Waiting for reservation room assignment</p>}
           {task.detail && <p className={cn("mt-1 text-[12.5px] text-ink-3", task.upsellOfferId || task.technicalCategory ? "whitespace-pre-line" : "line-clamp-1")}>{task.detail}</p>}
           {done && <p className="mt-1 text-xs text-ink-3">Completed {dateLabel(task.completedAt, timezone)}</p>}

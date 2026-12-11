@@ -9,15 +9,20 @@ function authorize(user, write = false) {
   if (!user?.hotelId || !(write ? ['manager', 'front-office'] : readRoles).includes(user.role)) fail('Front Office or manager access required', 403);
 }
 const reset = { workCompletedAt: null, workCompletedBy: null, foInformedAt: null, foInformedBy: null, contactStatus: 'pending', contactedAt: null, contactedBy: null, contactChannel: null, contactNote: null, resolvedAt: null, resolvedBy: null, resolutionNote: null };
+export const isDeskOwnedRequest = row => row.department === 'Front Office' && ['guest_delivery', 'remote_batteries', 'lamp_check', 'tv_help', 'wifi_help'].includes(row.technicalCategory);
 export const isGuestDepartmentTask = row => (['Maintenance', 'Housekeeping'].includes(row.department) || (row.department === 'Front Office' && !!row.technicalCategory)) && !!row.conversationId;
 export async function recordGuestWorkTransfer(db, work, actor, note) {
-  const row = await ensureGuestHandoff(db, 'task', work, actor);
+  const row = await ensureGuestHandoff(db, 'task', { ...work, department: 'Maintenance' }, actor);
   if (row) await event(db, row, actor, 'Transferred to Maintenance', note, { from: work.department, to: 'Maintenance' });
 }
 export async function createGuestTask(db, args, actor = 'ai', options = {}) {
   const create = async tx => {
     await handoffLock(tx, args.data.hotelId);
     if (args.data.conversationId) await conversationFor(tx, args.data.hotelId, args.data.conversationId);
+    if (options.limitGuestRequests && args.data.conversationId) {
+      const recent = await tx.task.count({ where: { hotelId: args.data.hotelId, conversationId: args.data.conversationId, createdAt: { gte: new Date(Date.now() - 15 * 60000).toISOString() } } });
+      if (recent >= 5) throw Object.assign(new Error('Front Office must review repeated room requests'), { code: 'GUEST_TASK_LIMIT', status: 429 });
+    }
     const task = await tx.task.create(args);
     await ensureGuestHandoff(tx, 'task', task, actor, options);
     return task;
@@ -56,6 +61,8 @@ export async function ensureGuestHandoff(db, kind, work, actor, { force = false,
   const key = { hotelId: work.hotelId, workKind: kind, workId: work.id };
   const existing = await db.guestHandoff.findUnique({ where: { hotelId_workKind_workId: key } });
   if (existing) return existing;
+  // The desk completes its own deliveries/checks without handing them back to itself.
+  if (kind === 'task' && isDeskOwnedRequest(work)) return null;
   if (!force && !(kind === 'task' && isGuestDepartmentTask(work))) return null;
   const linkedId = conversationId || work.conversationId || null;
   await conversationFor(db, work.hotelId, linkedId);
@@ -71,6 +78,11 @@ export async function guestWorkStatusChanged(db, kind, before, status, actor) {
   const row = await ensureGuestHandoff(db, kind, before, actor);
   if (!row) return;
   if (status === 'Completed') {
+    if (kind === 'task' && isDeskOwnedRequest(before)) {
+      const saved = await db.guestHandoff.update({ where: { id: row.id }, data: { workCompletedAt: new Date(), workCompletedBy: actor, state: 'resolved', resolvedAt: new Date(), resolvedBy: actor, resolutionNote: 'Front Office completed its own request; no department handoff required.', version: { increment: 1 } } });
+      await event(db, saved, actor, 'Front Office request completed', 'Desk-owned work completed; no separate department handoff or guest contact is implied.');
+      return;
+    }
     const saved = await db.guestHandoff.update({ where: { id: row.id }, data: { workCompletedAt: new Date(), workCompletedBy: actor, state: 'handoff', resolvedAt: null, resolvedBy: null, resolutionNote: null, version: { increment: 1 } } });
     await event(db, saved, actor, 'Department work completed', 'Front Office must acknowledge the handoff and verify the guest outcome.');
     await escalate(db, saved, 'Department work completed; Front Office guest follow-up pending');

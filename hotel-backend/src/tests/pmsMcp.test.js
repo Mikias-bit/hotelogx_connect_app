@@ -35,3 +35,22 @@ test('conversation tokens bind the subject and restrict discovery calls to appro
   assert.throws(() => client.callConversationTool(context, 'get_guest_details', {}), /not allowed/);
   assert.throws(() => client.callConversationTool(context, 'get_payments', {}), /not allowed/);
 });
+
+test('guest MCP boundary filters tool discovery, rejects scope overrides before transport and removes private response data', async () => {
+  let requests = 0;
+  const client = createPmsMcpClient({ env: { PMS_MCP_URL: 'https://example-ab-ez.a.run.app', PMS_MCP_CONTEXT_KEY: 'test-key'.repeat(8) }, identityToken: async () => 'google-id', request: async (_, options) => {
+    requests++;
+    const body = JSON.parse(options.body);
+    const result = body.method === 'initialize' ? { protocolVersion: '2025-03-26' } : body.method === 'tools/list'
+      ? { tools: [{ name: 'get_my_reservation' }, { name: 'get_payments' }, { name: 'get_guest_details' }] }
+      : { structuredContent: { Number: 'R1', State: 'Started', Customers: [{ Email: 'private@example.test' }], CardNumber: '4111111111111111' }, content: [{ type: 'text', text: 'unfiltered private@example.test' }] };
+    return { ok: true, json: async () => ({ id: body.id, result }) };
+  } });
+  const ctx = { hotelId: 'h', conversationId: 'c' };
+  assert.throws(() => client.callConversationTool(ctx, 'get_my_reservation', { reservation_id: 'other' }), /Invalid/);
+  assert.equal(requests, 0);
+  assert.deepEqual((await client.listConversationTools(ctx)).tools.map(t => t.name), ['get_my_reservation']);
+  const result = await client.callConversationTool(ctx, 'get_my_reservation', {});
+  assert.deepEqual(result.structuredContent, { Number: 'R1', State: 'Started' });
+  assert.doesNotMatch(JSON.stringify(result), /private@|4111/);
+});

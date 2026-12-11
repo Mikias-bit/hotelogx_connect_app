@@ -4,8 +4,8 @@ export function housekeepingDelivery(text = '') {
   const normalized = text.toLowerCase().replace(/\b(duve|duvett|duvetts|duvets)\b/g, 'duvet')
     .replace(/\b(pillo|pilow|pilows)\b/g, 'pillow').replace(/\b(towl|towls|towles)\b/g, 'towel');
   if (/\b(price|cost|charge|buy|purchase|refund|cancel|don't|do not|no longer|not need)\b/i.test(normalized)) return null;
-  const match = /\b(duvet|blankets?|pillows?|towels?|bed ?sheets?)\b/i.exec(normalized);
-  if (!match || !/\b(want|need|bring|send|deliver|please|extra|another|more|could|can)\b/.test(normalized)) return null;
+  const match = /\b(duvet|blankets?|pillows?|towels?|bed ?sheets?|heaters?)\b/i.exec(normalized);
+  if (!match || !/\b(want|need|bring|send|deliver|please|extra|another|more|could|can)\b|\bdo you have\b|\b(?:is|are)\b.{0,30}\bavailable\b/.test(normalized)) return null;
   return { normalized, item: match[1] };
 }
 

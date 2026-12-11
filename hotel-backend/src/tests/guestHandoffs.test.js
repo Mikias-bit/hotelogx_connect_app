@@ -1,6 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGuestHandoffService, guestReplyNeedsReview, isGuestDepartmentTask } from '../modules/operations/guestHandoffs.js';
+import { createGuestHandoffService, guestReplyNeedsReview, isGuestDepartmentTask, ensureGuestHandoff, guestWorkStatusChanged } from '../modules/operations/guestHandoffs.js';
+
+test('desk-owned deliveries and checks do not create a handoff, even with explicit guest tracking', async () => {
+  const db = { guestHandoff: { findUnique: async () => null, upsert: () => assert.fail('No self-handoff') } };
+  for (const technicalCategory of ['guest_delivery', 'remote_batteries', 'tv_help', 'wifi_help', 'lamp_check']) {
+    const work = { id: 't', hotelId: 'h', department: 'Front Office', technicalCategory, conversationId: 'c', status: 'New' };
+    assert.equal(await ensureGuestHandoff(db, 'task', work, 'ai', { force: true }), null);
+    await guestWorkStatusChanged(db, 'task', work, 'Completed', 'desk');
+  }
+});
+
+test('completing an existing desk check resolves legacy follow-up without claiming guest contact', async () => {
+  let saved;
+  const db = {
+    guestHandoff: { findUnique: async () => ({ id: 'f', hotelId: 'h', workKind: 'task', workId: 't', cycle: 0 }), update: async ({ data }) => (saved = { id: 'f', workKind: 'task', workId: 't', ...data }) },
+    guestHandoffEvent: { create: async () => {} }, taskTrail: { create: async () => {} },
+  };
+  await guestWorkStatusChanged(db, 'task', { id: 't', hotelId: 'h', department: 'Front Office', technicalCategory: 'remote_batteries', status: 'New' }, 'Completed', 'desk');
+  assert.equal(saved.state, 'resolved'); assert.equal(saved.resolvedBy, 'desk');
+  assert.equal(saved.contactedAt, undefined); assert.equal(saved.foInformedAt, undefined);
+});
 
 test('only Front Office and managers can confirm contact or resolve a guest issue', async () => {
   const service = createGuestHandoffService({ db: {} });

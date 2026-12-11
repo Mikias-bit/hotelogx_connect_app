@@ -43,7 +43,7 @@ function fixture() {
     hotel: { findUnique: async () => ({ aiMode: 'Autonomous' }) },
     aiRule: { findMany: async () => [] },
     pmsIntegration: { findUnique: async () => null },
-    task: { create: async args => { tasks.push(args); throw new Error('Must never dispatch before matching'); } },
+    task: { count: async () => 0, create: async args => { tasks.push(args); throw new Error('Must never dispatch before matching'); } },
   };
   return { db, messages, escalations, tasks };
 }
@@ -107,14 +107,18 @@ test('actual AI flow creates a maintenance task only after a live match, and esc
     { text: 'My TV is not working', department: 'Front Office' },
     { text: 'My Wi-Fi is not working', department: 'Front Office' },
     { text: 'My remote is not working', department: 'Front Office', unavailable: true },
+    { text: 'My remote has a dead battery', department: 'Front Office', unavailable: true },
     { text: 'My lamp is not working', department: 'Front Office', configured: true },
     { text: 'My AC is not working', department: 'Maintenance', verified: 'staff' },
+    { text: 'My AC is not working', department: 'Maintenance', offDuty: true },
     { text: 'My remote is not working', department: 'Housekeeping', verified: 'email-code' },
     { text: 'Sparks from lamp', department: 'Maintenance', urgent: true },
+    { text: 'Sparks from lamp', department: 'Maintenance', urgent: true, offDuty: true },
   ]) for (const failSave of [false, true]) {
     const f = fixture();
     f.db.pmsIntegration.findUnique = async () => ({ provider: 'mews', status: 'connected', propertyId: 'enterprise', baseUrl: 'https://api.mews.com', accessTokenEncrypted: 'test-access-token', clientTokenEncrypted: 'test-client-token' });
     if (scenario.unavailable || scenario.configured) f.db.hotel.findUnique = async () => ({ aiMode: 'Autonomous', technicalTaskRouting: { housekeepingAvailable: !scenario.unavailable, ...(scenario.configured ? { lamp_check: 'Front Office' } : {}) } });
+    if (scenario.offDuty) f.db.hotel.findUnique = async () => ({ aiMode: 'Autonomous', timezone: 'Europe/Amsterdam', technicalTaskRouting: { availabilityOverrides: { Maintenance: { available: false, until: new Date(Date.now() + 3600000).toISOString() } } } });
     if (scenario.verified) f.db.pmsConversationBinding.findFirst = async () => ({ hotelId: 'h', reservationId: 'stay', customerId: 'customer', verificationMethod: scenario.verified, expiresAt: new Date(Date.now() + 86400000) });
     f.db.$transaction = async fn => fn(f.db);
     f.db.$executeRaw = async () => {};
@@ -134,7 +138,8 @@ test('actual AI flow creates a maintenance task only after a live match, and esc
       assert.equal(f.tasks.length, 1); assert.equal(f.tasks[0].room, '405');
       assert.equal(f.tasks[0].department, scenario.department, scenario.text);
       if (!scenario.verified) assert.match(f.tasks[0].detail, /sender not verified/);
-      assert.equal(f.escalations.length, scenario.urgent ? 1 : 0); assert.match(result.replyText, /recorded a (?:maintenance )?request/);
+      assert.equal(f.escalations.length, scenario.urgent || scenario.offDuty ? 1 : 0); assert.match(result.replyText, /recorded a (?:maintenance )?request/);
+      if (scenario.offDuty) { assert.equal(result.aiStatus, 'escalated'); assert.match(f.tasks[0].detail, /off duty/); assert.equal(f.tasks[0].due, undefined); }
       if (scenario.urgent) { assert.equal(f.tasks[0].priority, 'Urgent'); assert.equal(result.aiStatus, 'escalated'); }
     }
     assert.doesNotMatch(result.replyText, /visit.*shortly|heading|alerted immediately/);
