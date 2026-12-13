@@ -71,13 +71,13 @@ export class MicrosoftInboundProcessor {
         }));
         if (!result) throw new Error('Microsoft automation did not complete');
         const taskIds = JSON.parse(conversation.taskIds || '[]');
-        if (result.task?.id && !taskIds.includes(result.task.id)) taskIds.push(result.task.id);
+        for (const task of result.tasks || (result.task ? [result.task] : [])) if (task.id && !taskIds.includes(task.id)) taskIds.push(task.id);
         await tx.conversation.update({ where: { id: receipt.conversationId }, data: {
           suggestedReply: result.replyText || '', aiStatus: result.aiStatus || (result.requiresApproval ? 'human-takeover' : 'ai-handling'),
           taskIds: JSON.stringify(taskIds), knowledgeUsed: JSON.stringify(result.knowledgeUsed || []),
           ...(result.escalation ? { escalation: JSON.stringify(result.escalation) } : {}),
         } });
-        const saved = { replyText: result.replyText || '', requiresApproval: Boolean(result.requiresApproval || result.escalation), messageId: result.message?.id || null };
+        const saved = { tasksChanged: !!(result.tasks?.length || result.task), replyText: result.replyText || '', requiresApproval: Boolean(result.requiresApproval || result.escalation), messageId: result.message?.id || null };
         return tx.microsoftInboundMessage.update({ where, data: { automationResult: saved } });
       }, { timeout: 90000, maxWait: 10000 });
     }
@@ -130,6 +130,7 @@ export class MicrosoftInboundProcessor {
           messages: conversation.messages.map(m => ({ ...m, knowledge: parse(m.knowledge), buttons: parse(m.buttons) })),
         };
         this.broadcast(hotelId, 'conversation:updated', { conversationId: receipt.conversationId, channel: 'email', lastMessage: message.text.slice(0, 120), time, conversation: normalized });
+        if (automation.tasksChanged) for (const event of ['reports:updated', 'maintenance:updated', 'handoffs:updated']) this.broadcast(hotelId, event, { refresh: true });
         this.broadcast(hotelId, 'activity:new', { id: `act-microsoft-${id}`, at: time, kind: 'conversation', text: `New guest email: ${message.subject}`, meta: 'Microsoft' });
       }
     } catch {}

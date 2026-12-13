@@ -141,6 +141,7 @@ export const getConversations = async (req, res, next) => {
         messages: (c.messages || []).map((m) => ({
           ...m,
           knowledge: safeJsonParse(m.knowledge, []),
+          knowledgeReferences: m.knowledgeReferences || [],
           buttons: safeJsonParse(m.buttons, []),
         })),
       };
@@ -210,6 +211,7 @@ export const getConversationById = async (req, res, next) => {
       messages: (conversation.messages || []).map((m) => ({
         ...m,
         knowledge: safeJsonParse(m.knowledge, []),
+          knowledgeReferences: m.knowledgeReferences || [],
         buttons: safeJsonParse(m.buttons, []),
       })),
     };

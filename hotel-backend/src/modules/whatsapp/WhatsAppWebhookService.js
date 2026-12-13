@@ -103,6 +103,7 @@ export class WhatsAppWebhookService {
         result = await this.automate({ messageText: text, conversationId: convId, hotelId, channel: 'whatsapp', deferEmailDelivery: true });
       }
       await assertOwned();
+      if (result?.tasks?.length || result?.task) for (const event of ['reports:updated', 'maintenance:updated', 'handoffs:updated']) this.broadcast(hotelId, event, { refresh: true });
       let reply = result?.replyText && !result.requiresApproval && !result.escalation ? result.replyText : null;
       let replyMessageId = result?.message?.id || null;
       // Acknowledge receipt without running tools or resolving the staff handoff.
@@ -110,12 +111,13 @@ export class WhatsAppWebhookService {
         && message.type === 'text' && ['ai-handling', 'escalated'].includes(conversation.aiStatus)
         && (result?.aiStatus || conversation.aiStatus) === 'escalated') {
         // This callback is read-only: it must not invoke the task/PMS agent.
+        let informationSources = [];
         reply = !result && this.answerInformation
-          ? await this.answerInformation({ hotelId, conversationId: convId, messageText: text, guest }).catch(() => null)
+          ? await this.answerInformation({ hotelId, conversationId: convId, messageText: text, guest, onSources: sources => { informationSources = sources; } }).catch(() => null)
           : null;
         reply ||= escalationAcknowledgment(text);
         replyMessageId = `m-wa-ack-${message.id}`;
-        await this.db.message.upsert({ where: { id: replyMessageId }, create: { id: replyMessageId, conversationId: convId, author: 'ai', channel: 'whatsapp', body: reply, at, deliveryStatus: 'pending' }, update: {} });
+        await this.db.message.upsert({ where: { id: replyMessageId }, create: { id: replyMessageId, conversationId: convId, author: 'ai', channel: 'whatsapp', body: reply, knowledge: JSON.stringify(informationSources.map(s => s.name)), knowledgeReferences: informationSources, at, deliveryStatus: 'pending' }, update: {} });
       }
       receipt = await this.db.whatsAppReceipt.update({ where: { id }, data: { status: reply ? 'ready' : 'done', replyText: reply, replyMessageId } });
       await this.db.conversation.update({ where: { id: convId }, data: { ...(result?.replyText ? { suggestedReply: result.replyText } : {}), ...(result?.escalation ? { escalation: JSON.stringify(result.escalation) } : {}), ...(result?.aiStatus ? { aiStatus: result.aiStatus } : {}) } });

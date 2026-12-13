@@ -326,8 +326,8 @@ export const emailService = {
     try {
       currentTaskIds = JSON.parse(conversation.taskIds || '[]');
     } catch (_) {}
-    if (aiResult?.task?.id && !currentTaskIds.includes(aiResult.task.id)) {
-      currentTaskIds.push(aiResult.task.id);
+    for (const task of aiResult?.tasks || (aiResult?.task ? [aiResult.task] : [])) {
+      if (task.id && !currentTaskIds.includes(task.id)) currentTaskIds.push(task.id);
     }
 
     const isEscalated = Boolean(aiResult?.escalation || aiResult?.aiStatus === 'escalated');

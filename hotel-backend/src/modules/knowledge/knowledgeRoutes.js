@@ -2,8 +2,17 @@ import { Router } from 'express';
 import { authenticate, optionalAuth } from '../../middlewares/auth.js';
 import { listKnowledge, uploadKnowledge, deleteKnowledge } from './knowledgeController.js';
 import path from 'path';
+import { authorizeRoles } from '../../middlewares/rbac.js';
+import { knowledgeManagement } from './knowledgeManagement.js';
 
 const router = Router();
+const management = knowledgeManagement();
+router.get('/management', authenticate, management.list);
+router.post('/entries', authenticate, management.save);
+router.put('/entries/:id', authenticate, management.save);
+router.delete('/entries/:id', authenticate, management.remove);
+router.post('/gaps/:id/approve', authenticate, management.approveGap);
+router.post('/gaps/:id/dismiss', authenticate, management.dismissGap);
 
 let multerInstance = null;
 try {
@@ -14,7 +23,7 @@ try {
   if (typeof multer === 'function') {
     multerInstance = multer({
       storage: multer.memoryStorage(),
-      limits: { fileSize: 25 * 1024 * 1024 },
+      limits: { fileSize: 10 * 1024 * 1024 },
     });
   }
 } catch {
@@ -23,7 +32,7 @@ try {
 
 const uploadMiddleware = (req, res, next) => {
   if (multerInstance) {
-    return multerInstance.single('file')(req, res, () => next());
+    return multerInstance.single('file')(req, res, next);
   }
 
   const contentType = req.headers['content-type'] || '';
@@ -76,8 +85,8 @@ const uploadMiddleware = (req, res, next) => {
 };
 
 router.get('/', authenticate, listKnowledge);
-router.post('/', authenticate, uploadMiddleware, uploadKnowledge);
-router.delete('/:id', authenticate, deleteKnowledge);
+router.post('/', authenticate, authorizeRoles('manager'), uploadMiddleware, uploadKnowledge);
+router.delete('/:id', authenticate, authorizeRoles('manager'), deleteKnowledge);
 
 export default router;
 

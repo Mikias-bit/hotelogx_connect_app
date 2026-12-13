@@ -1,3 +1,4 @@
+import { KnowledgeManagement } from '@/components/KnowledgeManagement';
 import { ReportSource } from '@/components/DailyReports';
 import { TechnicalRoutingSettings } from '@/components/TechnicalRouting';
 import { OnboardingWhatsAppStep } from '@/components/OnboardingWhatsAppStep';
@@ -14,7 +15,6 @@ import {
   Cloud,
   CreditCard,
   Download,
-  Eye,
   FileText,
   Link2,
   Mail,
@@ -26,7 +26,6 @@ import {
   Shield,
   Sparkles,
   Trash2,
-  Upload,
   UserPlus,
   Users,
   Wand2,
@@ -37,7 +36,6 @@ import {
   Badge,
   Button,
   Card,
-  Empty,
   Eyebrow,
   KeyValue,
   Meter,
@@ -49,7 +47,6 @@ import { roleLabel } from "@/lib/session";
 import {
   deleteStaffUser,
   inviteStaffUser,
-  removeKnowledgeDoc,
   setAiMode,
   setAiRule,
   setBillingCycle,
@@ -63,7 +60,7 @@ import {
   useApp,
 } from "@/lib/store";
 import { api } from "@/lib/api";
-import type { AiRule, HotelProfile, KnowledgeDoc, Role } from "@/lib/types";
+import type { AiRule, HotelProfile, Role } from "@/lib/types";
 import { cn, money } from "@/lib/utils";
 
 export const Route = createFileRoute("/manager/settings")({
@@ -80,7 +77,6 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number]["key"];
 
-const categories: KnowledgeDoc["category"][] = ["Hotel Policies", "Hotel Information", "Local Recommendations", "Upsells"];
 
 const languageOptions = ["Dutch", "French", "English", "German", "Spanish", "Italian", "Portuguese", "Polish"];
 
@@ -555,141 +551,7 @@ function UsersPanel() {
 
 /* ------------------------------------------------------------- knowledge -- */
 
-const formatIcon: Record<KnowledgeDoc["format"], React.ComponentType<{ className?: string }>> = {
-  PDF: FileText,
-  DOCX: FileText,
-  TXT: FileText,
-  CSV: Server,
-};
-
-function KnowledgePanel() {
-  const knowledge = useApp((s) => s.knowledge);
-  const [category, setCategory] = useState<KnowledgeDoc["category"] | "All">("All");
-  const [uploadCategory, setUploadCategory] = useState<KnowledgeDoc["category"]>("Hotel Policies");
-  const list = category === "All" ? knowledge : knowledge.filter((k) => k.category === category);
-  const ready = knowledge.filter((k) => k.aiReady).length;
-
-  return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
-      <div className="space-y-3">
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-          {(["All", ...categories] as const).map((c) => (
-            <button
-              key={c}
-              onClick={() => setCategory(c)}
-              className={cn(
-                "shrink-0 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors",
-                c === category ? "border-pine-600 bg-pine-600 text-white" : "border-line bg-surface text-ink-3 hover:border-ink-4 hover:text-ink",
-              )}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-
-        <Card pad={false}>
-          <div className="hidden grid-cols-[2.2fr_1fr_0.8fr_0.8fr_0.9fr] gap-3 border-b border-line bg-paper/60 px-4 py-2.5 text-[10.5px] font-semibold tracking-[0.1em] text-ink-4 uppercase sm:grid">
-            <span>Source</span>
-            <span>Category</span>
-            <span>Status</span>
-            <span>Updated</span>
-            <span className="text-right">Actions</span>
-          </div>
-          {list.length === 0 ? (
-            <div className="p-4">
-              <Empty title="Nothing in this category" hint="Upload a policy, a fact sheet or a price list." icon={BookOpen} />
-            </div>
-          ) : (
-            <ul>
-              {list.map((k) => {
-                const Icon = formatIcon[k.format];
-                return (
-                  <li
-                    key={k.id}
-                    className="grid grid-cols-1 gap-2 border-b border-line-soft px-4 py-3 last:border-b-0 sm:grid-cols-[2.2fr_1fr_0.8fr_0.8fr_0.9fr] sm:items-center sm:gap-3"
-                  >
-                    <span className="flex min-w-0 items-start gap-2">
-                      <Icon className="mt-0.5 size-3.5 shrink-0 text-ink-4" />
-                      <span className="min-w-0">
-                        <span className="block truncate text-[13px] font-medium text-ink">{k.name}</span>
-                        <span className="tnum block font-mono text-[10.5px] text-ink-4">
-                          {k.format} · {k.size} · used {k.usedToday}× today
-                        </span>
-                      </span>
-                    </span>
-                    <span className="text-[12px] text-ink-3">{k.category}</span>
-                    <span className="flex items-center gap-1.5">
-                      <Badge tone={statusTone(k.status === "Indexed" ? "Completed" : k.status === "Processing" ? "In Progress" : "Escalated")} dot>
-                        {k.status}
-                      </Badge>
-                      {k.aiReady && <Check className="size-3.5 text-good" />}
-                    </span>
-                    <span className="tnum font-mono text-[11px] text-ink-4">{k.updated}</span>
-                    <span className="flex items-center gap-1 sm:justify-end">
-                      <Button size="sm" variant="ghost" icon={Eye} onClick={() => toast("Preview", "ai", k.name)} />
-                      <Button size="sm" variant="ghost" icon={Pencil} onClick={() => toast("Edit metadata", "ai", k.name)} />
-                      <Button size="sm" variant="ghost" icon={RefreshCw} onClick={() => toast("Replace file", "ai", k.name)} />
-                      <Button size="sm" variant="ghost" icon={Trash2} onClick={() => removeKnowledgeDoc(k.id)} />
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
-      </div>
-
-      <div className="space-y-4">
-        <Card>
-          <SectionTitle title="Add a source" hint="PDF, Word, text or CSV" />
-          <div className="space-y-2.5">
-            <select
-              value={uploadCategory}
-              onChange={(e) => setUploadCategory(e.target.value as KnowledgeDoc["category"])}
-              className="w-full rounded-[9px] border border-line bg-surface px-2.5 py-2 text-[13px] outline-none focus:border-pine-400"
-            >
-              {categories.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-            <label className="flex cursor-pointer flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-line bg-paper/60 px-4 py-5 text-center hover:border-pine-400 transition-colors">
-              <Upload className="size-4 text-ink-4" />
-              <span className="text-[12px] font-medium text-ink-2">Select or drop a file</span>
-              <span className="text-[11px] text-ink-4">PDF, DOCX, TXT or CSV (up to 10 MB)</span>
-              <input
-                type="file"
-                accept=".pdf,.docx,.doc,.txt,.csv"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    await api.uploadKnowledgeDoc(file, uploadCategory);
-                    toast("Source uploaded", "good", file.name);
-                    const freshDocs = await api.getKnowledgeDocs();
-                    if (freshDocs) store.setState((s) => ({ ...s, knowledge: freshDocs }));
-                    e.target.value = "";
-                  }
-                }}
-              />
-            </label>
-          </div>
-        </Card>
-
-        <Card>
-          <Eyebrow>AI knowledge transparency</Eyebrow>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-3">
-            {ready} of {knowledge.length} sources are indexed and available to the AI. Every reply in Conversations shows which
-            source it used, so you can correct the document instead of arguing with the assistant.
-          </p>
-          <p className="mt-3 flex items-start gap-1.5 border-t border-line-soft pt-3 text-[11.5px] leading-snug text-ink-4">
-            <CircleAlert className="mt-px size-3.5 shrink-0 text-attend" />
-            Billing &amp; Refund Policy needs review — it was uploaded on 11 Aug and contains two conflicting refund windows.
-          </p>
-        </Card>
-      </div>
-    </div>
-  );
-}
+function KnowledgePanel() { return <KnowledgeManagement />; }
 
 /* ---------------------------------------------------------- integrations -- */
 

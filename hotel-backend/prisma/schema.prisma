@@ -228,6 +228,8 @@ model Message {
   at             String
   staffName      String?
   knowledge      String       @default("[]")
+  knowledgeReferences Json?
+  intentContext  Json?
   buttons        String       @default("[]")
   confidence     Float?
   deliveryStatus String?      // WhatsApp delivery receipt: sent | delivered | read | failed
@@ -238,6 +240,8 @@ model Message {
 }
 
 model Task {
+  intentCode String?
+  intentEntities Json?
   frontOfficeAssist Boolean @default(false)
   technicalCategory String?
   upsellOfferId String? @unique
@@ -441,12 +445,54 @@ model KnowledgeDoc {
   fileSize        Int?
   storagePath     String?
   errorMessage    String?
+  audience        String           @default("guest")
+  validFrom       DateTime?
+  validUntil      DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @default(now()) @updatedAt
   knowledgeChunks KnowledgeChunk[]
 
   @@index([hotelId, category])
   @@index([hotelId])
+}
+
+model KnowledgeEntry {
+  id          String   @id @default(uuid())
+  hotelId     String
+  kind        String
+  category    String
+  title       String
+  content     String   @db.Text
+  aliases     Json
+  config      Json
+  status      String   @default("draft")
+  audience    String   @default("guest")
+  validFrom   DateTime?
+  validUntil  DateTime?
+  approvedBy  String?
+  approvedAt  DateTime?
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([hotelId, status, kind])
+}
+
+model KnowledgeGap {
+  id                String   @id @default(uuid())
+  hotelId           String
+  fingerprint       String
+  question          String   @db.Text
+  category          String
+  occurrences       Int      @default(1)
+  status            String   @default("open")
+  lastConversationId String?
+  answerEntryId     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([hotelId, fingerprint])
+  @@index([hotelId, status])
 }
 
 model KnowledgeChunk {

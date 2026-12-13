@@ -1,3 +1,4 @@
+import { classifyGuestIntent } from '../conversations/guestIntent.js';
 import { lookupBookingOrigin, sourceReply } from './bookingOrigin.js';
 import { isCheckinCodeMessage, captureGuestMessagingCode } from './guestMessaging.js';
 import { ensureGuestHandoff } from '../operations/guestHandoffs.js';
@@ -53,6 +54,8 @@ export async function captureReservationRequests(db, { hotelId, conversationId, 
     const remembered = await (await import('./welcomeInbound.js')).rememberWelcomeGuest(db, { hotelId, conversationId, messageText, messageId });
     if (remembered) return remembered;
   }
+  const intentPlan = classifyGuestIntent(messageText);
+  if (intentPlan.action === 'emergency_escalation' || intentPlan.intent === 'conversation.multiple_intents') return null;
   const kinds = reservationRequestKinds(messageText);
   if (!kinds.length) return null;
   const checked = kinds.some(k => k !== 'extra_bed') ? await originLookup(db, { hotelId, conversationId }) : null;

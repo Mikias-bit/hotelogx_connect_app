@@ -267,6 +267,7 @@ test('open escalations acknowledge new messages without AI tools, duplicate repl
   await f.service.accept(f.payload); await f.service.accept(f.payload);
   assert.equal(state, 'escalated'); assert.equal(f.counts().automations, 0); assert.equal(sent.length, 2);
   assert.match(sent[0], /housekeeping request/); assert.match(sent[0], /Front Office/);
+  assert.doesNotMatch(sent[0], /open follow-up|task.*created/i);
   assert.doesNotMatch(sent[0], /dispatched|on the way|confirmed|price|quantity/);
 });
 

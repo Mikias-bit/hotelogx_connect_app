@@ -1,52 +1,28 @@
-/** Parse a multer file buffer and return plain text */
+﻿import { PDFParse } from 'pdf-parse';
+import JSZip from 'jszip';
+
+// Parse document content only. Corrupt/binary files never become hotel facts.
 export async function parseFile(file) {
-  if (!file || !file.buffer) {
-    throw new Error('No file buffer provided for parsing');
-  }
-
+  if (!file?.buffer) throw new Error('No file buffer provided');
   const ext = (file.originalname || '').split('.').pop().toLowerCase();
-  const mime = file.mimetype || '';
-  const buffer = file.buffer;
-
-  if (mime === 'application/pdf' || ext === 'pdf') {
-    if (buffer.includes(Buffer.from('%%EOF'))) {
-      try {
-        const { createRequire } = await import('module');
-        const req = createRequire(import.meta.url);
-        const pdfParseModule = req('pdf-parse');
-        const parseFn = typeof pdfParseModule === 'function' ? pdfParseModule : pdfParseModule?.default;
-        if (typeof parseFn === 'function') {
-          const data = await parseFn(buffer);
-          if (data && data.text && data.text.trim()) {
-            return data.text;
-          }
-        }
-      } catch {
-        // fallback to stream extraction below
-      }
-    }
-    const raw = buffer.toString('utf8');
-    const matches = raw.match(/\(([^)]+)\)\s*Tj/g);
-    if (matches && matches.length > 0) {
-      return matches.map(m => m.replace(/[()]/g, '').replace(/\s*Tj/, '')).join(' ');
-    }
-    return raw;
+  const allowed = { pdf: ['application/pdf'], docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'], txt: ['text/plain'], csv: ['text/csv', 'application/vnd.ms-excel', 'text/plain'] };
+  if (!allowed[ext] || (file.mimetype && !allowed[ext].includes(file.mimetype))) throw new Error('Unsupported file type');
+  if (file.buffer.length > 10 * 1024 * 1024) throw new Error('File exceeds 10 MB');
+  if (ext === 'pdf') {
+    const parser = new PDFParse({ data: new Uint8Array(file.buffer) });
+    try { return (await parser.getText()).text; } finally { await parser.destroy(); }
   }
-
-  if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || ext === 'docx') {
-    const raw = buffer.toString('utf8');
-    const xmlMatches = raw.match(/<w:t[^>]*>([^<]+)<\/w:t>/g);
-    if (xmlMatches && xmlMatches.length > 0) {
-      return xmlMatches.map(m => m.replace(/<[^>]+>/g, '')).join(' ');
-    }
-    const cleaned = raw.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g, ' ').trim();
-    return cleaned || raw;
+  if (ext === 'docx') {
+    const zip = await JSZip.loadAsync(file.buffer);
+    const document = zip.file('word/document.xml');
+    if (!document) throw new Error('Invalid Word document');
+    // Avoid expanding an unreasonably large XML member from a small archive.
+    if (document._data?.uncompressedSize > 20 * 1024 * 1024) throw new Error('Word document too large');
+    const xml = await document.async('string');
+    return [...xml.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map(m => m[1]
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')).join(' ');
   }
-
-  if (mime === 'text/plain' || ext === 'txt' || mime === 'text/csv' || ext === 'csv') {
-    return buffer.toString('utf8');
-  }
-
-  return buffer.toString('utf8');
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(file.buffer);
+  if (text.includes('\0')) throw new Error('Binary content is not a text document');
+  return text;
 }
-

@@ -241,7 +241,7 @@ function Thread({ conversation, unreadStartId }: { conversation: Conversation; u
                 {Array.isArray(m.knowledge) && m.knowledge.length > 0 && (
                   <span className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-2 text-[10.5px] text-ink-4">
                     <BookOpen className="size-3" />
-                    {m.knowledge.join(" · ")}
+                    {m.knowledge.map((name, index) => <span key={index} title={m.knowledgeReferences?.find(source => source.name === name)?.id}>{index > 0 ? " ? " : ""}{name}</span>)}
                   </span>
                 )}
               </div>

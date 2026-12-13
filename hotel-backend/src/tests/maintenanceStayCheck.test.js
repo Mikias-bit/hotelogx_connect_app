@@ -35,8 +35,9 @@ test('room and name replies resume the original AC problem', async () => {
 function fixture() {
   const messages = [], escalations = [], tasks = [];
   const db = {
+    activityItem: { create: async () => {} },
     conversation: { findFirst: async () => ({ id: 'c', aiStatus: 'ai-handling', guest: { hotelId: 'h' } }),
-      updateMany: async args => { escalations.push(args); return { count: 1 }; } },
+      update: async () => {}, updateMany: async args => { escalations.push(args); return { count: 1 }; } },
     message: { findMany: async () => [], create: async ({ data }) => { messages.push(data); return data; } },
     guestHandoff: { findFirst: async () => null },
     pmsConversationBinding: { findFirst: async () => null },
@@ -84,7 +85,7 @@ test('a safety report alerts Front Office urgently even before the room can be v
   const result = await processGuestMessageAI({ database: f.db, hotelId: 'h', conversationId: 'c', messageText: 'There is a smell of gas', deferEmailDelivery: true });
   assert.equal(result.aiStatus, 'escalated'); assert.equal(f.tasks.length, 0);
   assert.equal(JSON.parse(f.escalations[0].data.escalation).urgency, 'Urgent');
-  assert.match(result.replyText, /room number.*full name/);
+  assert.match(result.replyText, /emergency services/); assert.doesNotMatch(result.replyText, /please tell me your room/);
 });
 
 test('actual AI flow creates a maintenance task only after a live match, and escalates a failed task save', async t => {
@@ -131,6 +132,7 @@ test('actual AI flow creates a maintenance task only after a live match, and esc
     f.db.guestHandoffEvent = { create: async () => {} };
     f.db.taskTrail = { create: async () => {} };
     const result = await processGuestMessageAI({ database: f.db, hotelId: 'h', conversationId: 'c', messageText: scenario.text + (scenario.verified ? '' : ' in room 405 under John Smith'), deferEmailDelivery: true });
+    if (scenario.urgent) { assert.equal(result.type, 'guest_emergency'); assert.equal(result.aiStatus, 'escalated'); assert.equal(f.tasks.length, 0); assert.match(result.replyText, /emergency services/); continue; }
     if (failSave) {
       assert.equal(result.aiStatus, 'escalated'); assert.equal(f.tasks.length, 0);
       assert.match(result.replyText, /could not record/); assert(f.escalations.length >= 1);
@@ -139,7 +141,7 @@ test('actual AI flow creates a maintenance task only after a live match, and esc
       assert.equal(f.tasks[0].department, scenario.department, scenario.text);
       if (scenario.unavailable) assert.equal(f.tasks[0].frontOfficeAssist, true);
       if (!scenario.verified) assert.match(f.tasks[0].detail, /sender not verified/);
-      assert.equal(f.escalations.length, scenario.urgent || scenario.offDuty ? 1 : 0); assert.match(result.replyText, /recorded (?:a (?:maintenance )?request|your request)/);
+      assert.equal(f.escalations.length, scenario.urgent || scenario.offDuty ? 1 : 0); assert.match(result.replyText, /recorded (?:a (?:maintenance )?request|your .*request)/);
       if (scenario.offDuty) { assert.equal(result.aiStatus, 'escalated'); assert.match(f.tasks[0].detail, /off duty/); assert.equal(f.tasks[0].due, undefined); }
       if (scenario.urgent) { assert.equal(f.tasks[0].priority, 'Urgent'); assert.equal(result.aiStatus, 'escalated'); }
     }

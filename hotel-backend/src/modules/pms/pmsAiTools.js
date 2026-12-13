@@ -1,6 +1,6 @@
 import { createPmsMcpClient } from './pmsMcpClient.js';
 import { runBookingAi } from './pmsBookingAi.js';
-import { housekeepingDelivery } from '../conversations/housekeepingIntent.js';
+import { classifyGuestIntent, allowsPmsIntent } from '../conversations/guestIntent.js';
 import { assessSafety, guestSafetyInstructions } from '../conversations/guestSafety.js';
 import { sanitizeGuestData } from './guestToolSafety.js';
 
@@ -30,8 +30,10 @@ export async function runPmsAiTools({ hotelId, conversationId, messageText, hist
   const context = { hotelId, conversationId };
   const safety = assessSafety(messageText, history);
   if (safety) return { status: safety.staffReview ? 'staff_check' : 'information', replyText: safety.replyText, staffReview: safety.staffReview };
-  if (housekeepingDelivery(messageText)) return null;
-  if (/^BOOK [A-F0-9]{12}$/i.test(messageText.trim()) || !verification?.shouldVerify(messageText)) {
+  const intentPlan = classifyGuestIntent(messageText, { history });
+  if (!allowsPmsIntent(intentPlan)) return null;
+  if (intentPlan.intent === 'stay.verification') return verification ? verification.ensure(context, messageText) : null;
+  if (intentPlan.action === 'booking_workflow') {
     const booking = await runBookingAi({ hotelId, conversationId, messageText, history, client, request, env });
     if (booking) return booking;
   }
@@ -39,11 +41,6 @@ export async function runPmsAiTools({ hotelId, conversationId, messageText, hist
     const pending = await verification.ensure(context, messageText);
     if (pending) return pending;
   }
-  const relevant = /\b(accept|upsells?|breakfasts?|parking|spa|extras?|buy|purchase|late check[ -]?out|early check[ -]?in|airport|transfers?|taxis?|shuttles?|flights?|birthday|anniversary|romantic|honeymoon|wine|champagne|prosecco|bubbles|bubles|love package)\b/i.test(messageText)
-    || verification?.shouldVerify(messageText)
-    || /\b(?:my|our)\s+(?:reservation|booking|balance|bill|folio|room number)\b/i.test(messageText)
-    || history.slice(-4).some(item => item.author !== 'guest' && /ACCEPT [A-F0-9]{12}|Which product, quantity and consumption date/i.test(item.body));
-  if (!relevant) return null;
   const fallback = { replyText: 'I could not confirm this request with the hotel system. Please ask the front desk to check the reservation and product before anything is added.', status: 'staff_check' };
   try {
     const acceptance = /^ACCEPT ([A-F0-9]{12})$/i.exec(messageText.trim());

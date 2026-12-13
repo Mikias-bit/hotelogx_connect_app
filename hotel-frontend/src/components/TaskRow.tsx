@@ -88,6 +88,7 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
           {showGuestFollowUp && !(task.department === 'Front Office' && ['guest_delivery', 'remote_batteries', 'lamp_check', 'tv_help', 'wifi_help'].includes(task.technicalCategory || '')) && (!task.id.startsWith('rt-') || task.department === 'Housekeeping') && <GuestHandoffWork kind={task.id.startsWith('rt-') ? 'report' : 'task'} id={task.id} conversationId={task.conversationId} />}
           {sharedRequest && !done && <p className="mt-1 text-xs text-ink-3">Front Office can help after hours. If not handled, leave open for {task.department}'s next shift. Completing this task updates both departments.</p>}
           {task.upsellOfferId && !task.room && <p className="text-sm text-amber-700">Waiting for reservation room assignment</p>}
+          {task.intentEntities?.item && <p className="mt-1 text-[12.5px] font-medium text-ink-2">Requested: {task.intentEntities.quantity ?? 1} × {task.intentEntities.item}{task.intentEntities.requested_date || task.intentEntities.requested_time_text ? ` · ${[task.intentEntities.requested_date, task.intentEntities.requested_time_text].filter(Boolean).join(' ')} (timing not confirmed)` : ''}</p>}
           {task.detail && <p className={cn("mt-1 text-[12.5px] text-ink-3", task.upsellOfferId || task.technicalCategory ? "whitespace-pre-line" : "line-clamp-1")}>{task.detail}</p>}
           {done && <p className="mt-1 text-xs text-ink-3">Completed {dateLabel(task.completedAt, timezone)}</p>}
           {canTransfer && <div className="mt-2">

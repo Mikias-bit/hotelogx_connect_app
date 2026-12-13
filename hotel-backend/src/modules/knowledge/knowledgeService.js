@@ -1,4 +1,5 @@
 import path from 'path';
+import { categories, staffCategories } from './knowledgePolicy.js';
 import { prisma } from '../../config/database.js';
 import { successResponse, errorResponse } from '../../utils/response.js';
 import { parseFile } from '../../utils/parser.js';
@@ -46,18 +47,20 @@ export async function uploadKnowledge(req, res, next) {
   let doc = null;
 
   try {
-    const hotelId = req.user?.hotelId || 'hotel-mercier';
+    const hotelId = req.user?.hotelId;
     if (!hotelId) {
       return errorResponse(res, 'Hotel context missing or unauthorized', 401);
     }
 
     let file = req.file;
-    const { category, name, content } = req.body || {};
+    const { category = 'Hotel Policies', name, content } = req.body || {};
+    if (!categories.includes(category)) return errorResponse(res, 'Choose a supported knowledge category', 400);
+    if (['Temporary announcements', 'Service disruptions', 'Seasonal information'].includes(category)) return errorResponse(res, 'Use a dated announcement for temporary information', 400);
 
     // If file is missing from multipart, check if name is sent in body
     if (!file && name) {
       const docName = String(name).trim();
-      const docContent = content || `Knowledge base document content for ${docName}\nGenerated policies and hotel rules.`;
+      const docContent = typeof content === 'string' ? content : '';
       const buffer = Buffer.from(docContent, 'utf-8');
       const ext = path.extname(docName).toLowerCase() || '.txt';
       const mimeType = ext === '.pdf' ? 'application/pdf' : ext === '.docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : ext === '.csv' ? 'text/csv' : 'text/plain';
@@ -75,6 +78,10 @@ export async function uploadKnowledge(req, res, next) {
 
     const ext = path.extname(file.originalname).replace(/^\./, '').toUpperCase() || 'TXT';
 
+    let text;
+    try { text = await parseFile(file); } catch { return errorResponse(res, 'File parsing failed', 400); }
+    if (!text?.trim()) return errorResponse(res, 'The document contains no readable text', 400);
+
     // 1. Physically store the uploaded file with UUID filename in storage/knowledge/<hotelId>/
     savedFile = await saveKnowledgeFile(hotelId, file);
 
@@ -86,8 +93,9 @@ export async function uploadKnowledge(req, res, next) {
         category: category || 'Hotel Policies',
         format: ext,
         size: formatSize(file.size),
-        status: 'indexed',
-        aiReady: true,
+        status: 'uploading',
+        aiReady: false,
+        audience: staffCategories.includes(category) ? 'staff' : 'guest',
         usedToday: 0,
         fileName: file.originalname,
         mimeType: file.mimetype || 'text/plain',
@@ -96,19 +104,6 @@ export async function uploadKnowledge(req, res, next) {
         updated: 'Just now',
       },
     });
-
-    // 3. Parse file content
-    let text = '';
-    try {
-      text = await parseFile(file);
-    } catch (parseError) {
-      console.warn(`[KnowledgeService] Parse warning for doc ${doc.id}:`, parseError.message);
-      text = file.buffer ? file.buffer.toString('utf-8') : '';
-    }
-
-    if (!text || !text.trim()) {
-      text = `Knowledge content for ${file.originalname}`;
-    }
 
     // 4. Split into chunks and persist KnowledgeChunk rows
     const chunks = chunkText(text, 1000);
@@ -121,10 +116,11 @@ export async function uploadKnowledge(req, res, next) {
             chunkIndex: c.index,
             content: c.content,
           },
-        }).catch(() => {});
+        });
       }
     }
 
+    doc = await prisma.knowledgeDoc.update({ where: { id: doc.id }, data: { status: 'indexed', aiReady: true } });
     return successResponse(res, doc, 'Knowledge document uploaded and indexed');
   } catch (err) {
     // Clean up partial physical file on unexpected failure

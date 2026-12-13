@@ -112,6 +112,7 @@ export interface Message {
   at: string;
   staffName?: string;
   knowledge?: string[];
+  knowledgeReferences?: { id: string; name: string; category?: string }[];
   buttons?: string[];
   confidence?: number;
 }
@@ -158,6 +159,8 @@ export interface Conversation {
 }
 
 export interface Task {
+  intentCode?: string;
+  intentEntities?: { item?: string; quantity?: number; requested_date?: string | null; requested_time_text?: string | null; requested_timezone?: string };
   technicalCategory?: string;
   frontOfficeAssist?: boolean;
   version?: number;
@@ -285,7 +288,7 @@ export interface UpsellSummary {
 export interface KnowledgeDoc {
   id: string;
   name: string;
-  category: "Hotel Policies" | "Hotel Information" | "Local Recommendations" | "Upsells";
+  category: import("./knowledge").KnowledgeCategory;
   format: "PDF" | "DOCX" | "TXT" | "CSV";
   size: string;
   updated: string;

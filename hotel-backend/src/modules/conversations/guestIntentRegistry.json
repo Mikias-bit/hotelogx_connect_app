@@ -1,0 +1,1039 @@
+{
+  "version": 1,
+  "scope": "Hotel guest intent routing; guest identity is supplied only by the application. No category authorizes a charge, dispatch or access change.",
+  "parents": [
+    {
+      "code": "hk.item_request",
+      "action": "create_housekeeping_task",
+      "required_entities": [
+        "item",
+        "room"
+      ],
+      "defaults": {
+        "quantity": 1
+      },
+      "dependencies": [
+        "stay_room_lookup",
+        "tasks"
+      ],
+      "clarification": "Which room should we arrange this for?",
+      "escalation_policy": "normal",
+      "specific_intents": [
+        {
+          "code": "hk.extra_towels",
+          "example": "Can I have two more towels?"
+        },
+        {
+          "code": "hk.extra_blanket",
+          "example": "I need an extra blanket."
+        },
+        {
+          "code": "hk.extra_duvet",
+          "example": "Can you bring another duvet?"
+        },
+        {
+          "code": "hk.extra_pillow",
+          "example": "Can I have another pillow?"
+        },
+        {
+          "code": "hk.extra_bedding",
+          "example": "I need fresh sheets."
+        },
+        {
+          "code": "hk.extra_toiletries",
+          "example": "Can I have shampoo or soap?"
+        },
+        {
+          "code": "hk.toilet_paper",
+          "example": "We are out of toilet paper."
+        },
+        {
+          "code": "hk.tissues",
+          "example": "Can I have tissues?"
+        },
+        {
+          "code": "hk.water",
+          "example": "Could you bring some water?"
+        },
+        {
+          "code": "hk.tea_coffee",
+          "example": "Can I get more coffee capsules?"
+        },
+        {
+          "code": "hk.iron_board",
+          "example": "Can I borrow an iron?"
+        },
+        {
+          "code": "hk.laundry_bag",
+          "example": "Do you have a laundry bag?"
+        },
+        {
+          "code": "hk.heater_availability",
+          "example": "Can I have a portable heater?"
+        }
+      ]
+    },
+    {
+      "code": "hk.cleaning",
+      "action": "create_housekeeping_task",
+      "required_entities": [
+        "room"
+      ],
+      "defaults": {},
+      "dependencies": [
+        "stay_room_lookup",
+        "tasks"
+      ],
+      "clarification": "Which room needs cleaning?",
+      "escalation_policy": "normal",
+      "specific_intents": [
+        {
+          "code": "hk.room_cleaning",
+          "example": "Please clean my room."
+        },
+        {
+          "code": "hk.cleaning_schedule",
+          "example": "Can you clean my room at 2 PM?"
+        },
+        {
+          "code": "hk.towel_change",
+          "example": "Please replace the towels."
+        },
+        {
+          "code": "hk.linen_change",
+          "example": "Can you change the bedsheets?"
+        },
+        {
+          "code": "hk.trash_collection",
+          "example": "Can someone empty the bin?"
+        },
+        {
+          "code": "hk.spill_cleanup",
+          "example": "I spilled coffee on the carpet."
+        }
+      ]
+    },
+    {
+      "code": "hk.special_arrangement",
+      "action": "staff_review",
+      "required_entities": [
+        "service"
+      ],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "What arrangement do you need?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "hk.no_cleaning",
+          "example": "Do not clean my room today."
+        },
+        {
+          "code": "hk.baby_cot",
+          "example": "Can you bring a baby bed?"
+        },
+        {
+          "code": "hk.extra_bed",
+          "example": "Is an extra bed possible?"
+        }
+      ]
+    },
+    {
+      "code": "maintenance.problem",
+      "action": "create_maintenance_task",
+      "required_entities": [
+        "problem",
+        "room"
+      ],
+      "defaults": {},
+      "dependencies": [
+        "stay_room_lookup",
+        "tasks"
+      ],
+      "clarification": "Which room has the problem?",
+      "escalation_policy": "normal",
+      "specific_intents": [
+        {
+          "code": "maintenance.ac_not_working",
+          "example": "The AC is not working."
+        },
+        {
+          "code": "maintenance.room_too_hot",
+          "example": "My room is too hot."
+        },
+        {
+          "code": "maintenance.room_too_cold",
+          "example": "The heating is not working."
+        },
+        {
+          "code": "maintenance.tv_problem",
+          "example": "The television will not turn on."
+        },
+        {
+          "code": "maintenance.wifi_problem",
+          "example": "I cannot connect to Wi-Fi."
+        },
+        {
+          "code": "maintenance.power_outage",
+          "example": "There is no electricity in my room."
+        },
+        {
+          "code": "maintenance.light_problem",
+          "example": "The bathroom light is broken."
+        },
+        {
+          "code": "maintenance.socket_problem",
+          "example": "The power outlet does not work."
+        },
+        {
+          "code": "maintenance.shower_problem",
+          "example": "The shower is not working."
+        },
+        {
+          "code": "maintenance.no_hot_water",
+          "example": "There is no hot water."
+        },
+        {
+          "code": "maintenance.toilet_blocked",
+          "example": "The toilet is blocked."
+        },
+        {
+          "code": "maintenance.water_leak",
+          "example": "Water is leaking from the ceiling."
+        },
+        {
+          "code": "maintenance.sink_blocked",
+          "example": "The sink is clogged."
+        },
+        {
+          "code": "maintenance.door_lock",
+          "example": "My room door will not lock."
+        },
+        {
+          "code": "maintenance.keycard_problem",
+          "example": "My key card does not work."
+        },
+        {
+          "code": "maintenance.safe_problem",
+          "example": "I cannot open the room safe."
+        },
+        {
+          "code": "maintenance.window_problem",
+          "example": "The window will not close."
+        },
+        {
+          "code": "maintenance.fridge_problem",
+          "example": "The minibar fridge is not cooling."
+        },
+        {
+          "code": "maintenance.elevator_problem",
+          "example": "The elevator is not working."
+        },
+        {
+          "code": "maintenance.noise_equipment",
+          "example": "There is a loud noise from the AC."
+        },
+        {
+          "code": "maintenance.remote_battery",
+          "example": "My remote has a dead battery."
+        }
+      ]
+    },
+    {
+      "code": "fo.assistance",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "What would you like reception to help with?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "fo.contact_reception",
+          "example": "Can I speak with reception?"
+        },
+        {
+          "code": "fo.request_callback",
+          "example": "Could someone call me?"
+        },
+        {
+          "code": "fo.request_staff",
+          "example": "Can someone come to my room?"
+        },
+        {
+          "code": "fo.room_change",
+          "example": "Can I move to another room?"
+        },
+        {
+          "code": "fo.room_upgrade",
+          "example": "Do you have a better room available?"
+        },
+        {
+          "code": "fo.lost_key",
+          "example": "I lost my room key."
+        },
+        {
+          "code": "fo.extra_key",
+          "example": "Can I get another key card?"
+        },
+        {
+          "code": "fo.luggage_storage",
+          "example": "Can you store my luggage?"
+        },
+        {
+          "code": "fo.luggage_assistance",
+          "example": "Can someone help with my bags?"
+        },
+        {
+          "code": "fo.wakeup_call",
+          "example": "Please wake me at 6 AM."
+        },
+        {
+          "code": "fo.visitor_policy",
+          "example": "Can my friend visit my room?"
+        },
+        {
+          "code": "fo.lost_property",
+          "example": "I lost my watch in the lobby."
+        }
+      ]
+    },
+    {
+      "code": "stay.management",
+      "action": "reservation_workflow",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "verified_reservation",
+        "pms"
+      ],
+      "clarification": "Which change to your stay do you need?",
+      "escalation_policy": "staff_for_changes",
+      "specific_intents": [
+        {
+          "code": "stay.late_checkout",
+          "example": "Can I check out at 2 PM?"
+        },
+        {
+          "code": "stay.early_checkout",
+          "example": "I need to leave early tomorrow."
+        },
+        {
+          "code": "stay.extend_stay",
+          "example": "Can I stay another night?"
+        },
+        {
+          "code": "stay.shorten_stay",
+          "example": "I want to leave one day earlier."
+        },
+        {
+          "code": "stay.checkout_time",
+          "example": "What time is checkout?"
+        },
+        {
+          "code": "stay.reservation_details",
+          "example": "What dates is my booking for?"
+        },
+        {
+          "code": "stay.room_number",
+          "example": "What is my room number?"
+        },
+        {
+          "code": "stay.add_guest",
+          "example": "Can my partner stay with me?"
+        },
+        {
+          "code": "stay.change_guest_details",
+          "example": "Can you correct my name?"
+        },
+        {
+          "code": "stay.booking_confirmation",
+          "example": "Can you send my confirmation?"
+        },
+        {
+          "code": "stay.check_out",
+          "example": "Can I check out through WhatsApp?"
+        }
+      ]
+    },
+    {
+      "code": "billing.assistance",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "verified_reservation",
+        "staff"
+      ],
+      "clarification": "Which bill or charge do you need help with?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "billing.current_balance",
+          "example": "How much do I owe?"
+        },
+        {
+          "code": "billing.itemized_bill",
+          "example": "Can I see my bill?"
+        },
+        {
+          "code": "billing.charge_explanation",
+          "example": "What is this 25 euro charge?"
+        },
+        {
+          "code": "billing.incorrect_charge",
+          "example": "I did not order this service."
+        },
+        {
+          "code": "billing.invoice_request",
+          "example": "Can you send me an invoice?"
+        },
+        {
+          "code": "billing.company_invoice",
+          "example": "Can you put my company's details on it?"
+        },
+        {
+          "code": "billing.payment_method",
+          "example": "Can I pay with another card?"
+        },
+        {
+          "code": "billing.split_bill",
+          "example": "Can we split the bill?"
+        },
+        {
+          "code": "billing.deposit_refund",
+          "example": "When will my deposit be returned?"
+        },
+        {
+          "code": "billing.payment_receipt",
+          "example": "Can I get a payment receipt?"
+        }
+      ]
+    },
+    {
+      "code": "fb.information",
+      "action": "answer_information",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "hotel_knowledge"
+      ],
+      "clarification": "Which food or beverage service do you mean?",
+      "escalation_policy": "staff_if_unavailable",
+      "specific_intents": [
+        {
+          "code": "fb.breakfast_hours",
+          "example": "When does breakfast start?"
+        },
+        {
+          "code": "fb.breakfast_included",
+          "example": "Is breakfast included in my booking?"
+        },
+        {
+          "code": "fb.menu_request",
+          "example": "Can you send the menu?"
+        },
+        {
+          "code": "fb.dietary_request",
+          "example": "Do you have gluten-free options?"
+        },
+        {
+          "code": "fb.allergy_information",
+          "example": "Does this dish contain nuts?"
+        },
+        {
+          "code": "fb.bar_hours",
+          "example": "What time does the bar close?"
+        }
+      ]
+    },
+    {
+      "code": "fb.service",
+      "action": "staff_review",
+      "required_entities": [
+        "service"
+      ],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "What would you like to order or reserve?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "fb.breakfast_add",
+          "example": "Can I add breakfast tomorrow?"
+        },
+        {
+          "code": "fb.room_service",
+          "example": "Can I order food to my room?"
+        },
+        {
+          "code": "fb.restaurant_reservation",
+          "example": "Can you reserve a table for two?"
+        },
+        {
+          "code": "fb.ice_request",
+          "example": "Can you bring some ice?"
+        },
+        {
+          "code": "fb.minibar_refill",
+          "example": "Can you refill the minibar?"
+        }
+      ]
+    },
+    {
+      "code": "info.hotel",
+      "action": "answer_information",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "hotel_knowledge"
+      ],
+      "clarification": "Which hotel facility or policy do you mean?",
+      "escalation_policy": "staff_if_unavailable",
+      "specific_intents": [
+        {
+          "code": "info.wifi_password",
+          "example": "What is the Wi-Fi password?"
+        },
+        {
+          "code": "info.gym_hours",
+          "example": "When is the gym open?"
+        },
+        {
+          "code": "info.spa_information",
+          "example": "Do you have a spa?"
+        },
+        {
+          "code": "info.pool_hours",
+          "example": "When does the pool close?"
+        },
+        {
+          "code": "info.parking",
+          "example": "Where can I park?"
+        },
+        {
+          "code": "info.ev_charging",
+          "example": "Can I charge my electric car?"
+        },
+        {
+          "code": "info.laundry_service",
+          "example": "Do you offer laundry?"
+        },
+        {
+          "code": "info.pets_policy",
+          "example": "Are pets allowed?"
+        },
+        {
+          "code": "info.smoking_policy",
+          "example": "Where can I smoke?"
+        },
+        {
+          "code": "info.accessibility",
+          "example": "Is there wheelchair access?"
+        },
+        {
+          "code": "info.hotel_directions",
+          "example": "How do I get to the lobby?"
+        },
+        {
+          "code": "info.reception_hours",
+          "example": "Is reception open all night?"
+        },
+        {
+          "code": "info.service_policy",
+          "example": "Is there a charge for an extra blanket?"
+        }
+      ]
+    },
+    {
+      "code": "concierge.recommendation",
+      "action": "answer_information",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "hotel_knowledge"
+      ],
+      "clarification": "Which place or activity are you interested in?",
+      "escalation_policy": "staff_if_unavailable",
+      "specific_intents": [
+        {
+          "code": "concierge.restaurant",
+          "example": "Recommend a good Italian restaurant."
+        },
+        {
+          "code": "concierge.attractions",
+          "example": "What should I see in the city?"
+        },
+        {
+          "code": "concierge.transport",
+          "example": "How do I get to the airport?"
+        },
+        {
+          "code": "concierge.public_transport",
+          "example": "Where is the nearest metro?"
+        },
+        {
+          "code": "concierge.shopping",
+          "example": "Where can I buy clothes nearby?"
+        },
+        {
+          "code": "concierge.events",
+          "example": "What is happening tonight?"
+        },
+        {
+          "code": "concierge.weather",
+          "example": "Will it rain tomorrow?"
+        }
+      ]
+    },
+    {
+      "code": "upsell.service",
+      "action": "catalogue_workflow",
+      "required_entities": [
+        "service"
+      ],
+      "defaults": {},
+      "dependencies": [
+        "pms_catalogue",
+        "verified_reservation_for_quote"
+      ],
+      "clarification": "Which service would you like?",
+      "escalation_policy": "staff_if_unavailable",
+      "specific_intents": [
+        {
+          "code": "upsell.birthday_package",
+          "example": "Can you arrange something for a birthday?"
+        },
+        {
+          "code": "upsell.romantic_package",
+          "example": "Can you decorate the room romantically?"
+        },
+        {
+          "code": "upsell.flowers",
+          "example": "Can I order flowers?"
+        },
+        {
+          "code": "upsell.champagne",
+          "example": "Can you arrange champagne?"
+        },
+        {
+          "code": "upsell.spa_treatment",
+          "example": "Can I book a massage?"
+        },
+        {
+          "code": "upsell.parking_package",
+          "example": "Can I add parking to my stay?"
+        },
+        {
+          "code": "upsell.breakfast_package",
+          "example": "Can I upgrade to breakfast included?"
+        },
+        {
+          "code": "upsell.room_upgrade",
+          "example": "How much is a suite upgrade?"
+        },
+        {
+          "code": "upsell.late_checkout",
+          "example": "How much is late checkout?"
+        }
+      ]
+    },
+    {
+      "code": "complaint.service",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Which problem still needs attention?",
+      "escalation_policy": "high",
+      "specific_intents": [
+        {
+          "code": "complaint.noise",
+          "example": "The room next door is very noisy."
+        },
+        {
+          "code": "complaint.dirty_room",
+          "example": "My room was not cleaned properly."
+        },
+        {
+          "code": "complaint.bad_service",
+          "example": "The staff were rude."
+        },
+        {
+          "code": "complaint.delay",
+          "example": "I have been waiting an hour for towels."
+        },
+        {
+          "code": "complaint.unresolved_issue",
+          "example": "Nobody has fixed my AC."
+        },
+        {
+          "code": "complaint.refund_request",
+          "example": "I want a refund."
+        },
+        {
+          "code": "complaint.manager_request",
+          "example": "I want to speak to the manager."
+        }
+      ]
+    },
+    {
+      "code": "emergency.incident",
+      "action": "emergency_escalation",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Do not delay safety guidance for clarification.",
+      "escalation_policy": "urgent",
+      "specific_intents": [
+        {
+          "code": "emergency.fire_smoke",
+          "example": "There is smoke in my room!"
+        },
+        {
+          "code": "emergency.medical",
+          "example": "My partner is unconscious."
+        },
+        {
+          "code": "emergency.security_threat",
+          "example": "Someone is threatening me."
+        },
+        {
+          "code": "emergency.intruder",
+          "example": "Someone entered my room."
+        },
+        {
+          "code": "emergency.gas_smell",
+          "example": "I smell gas."
+        },
+        {
+          "code": "emergency.water_flooding",
+          "example": "Water is flooding the room."
+        }
+      ]
+    },
+    {
+      "code": "safety.concern",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Contact reception immediately if you are unsafe.",
+      "escalation_policy": "urgent",
+      "specific_intents": [
+        {
+          "code": "safety.suspicious_activity",
+          "example": "Someone is trying to open my door."
+        },
+        {
+          "code": "safety.safe_not_secure",
+          "example": "My room door does not lock."
+        }
+      ]
+    },
+    {
+      "code": "laundry.service",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Do you need laundry pickup, delivery, status or pricing?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "laundry.pickup",
+          "example": "Can you collect my laundry?"
+        },
+        {
+          "code": "laundry.status",
+          "example": "Is my laundry ready?"
+        },
+        {
+          "code": "laundry.delivery",
+          "example": "Please return my laundry."
+        },
+        {
+          "code": "laundry.pricing",
+          "example": "How much is dry cleaning?"
+        }
+      ]
+    },
+    {
+      "code": "wellness.service",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Which wellness service do you need?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "wellness.spa_booking",
+          "example": "Can I reserve a spa session?"
+        },
+        {
+          "code": "wellness.gym_access",
+          "example": "Can I access the gym?"
+        },
+        {
+          "code": "wellness.pool_access",
+          "example": "Can I use the pool?"
+        }
+      ]
+    },
+    {
+      "code": "accessibility.assistance",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "What assistance would help you?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "accessibility.assistance",
+          "example": "I need assistance getting upstairs."
+        },
+        {
+          "code": "accessibility.equipment",
+          "example": "Can you provide a wheelchair?"
+        },
+        {
+          "code": "accessibility.room_adjustment",
+          "example": "Can you adjust the room for wheelchair access?"
+        }
+      ]
+    },
+    {
+      "code": "family.service",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Which arrangement do you need for your child?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "family.baby_cot",
+          "example": "Can you provide a baby cot?"
+        },
+        {
+          "code": "family.high_chair",
+          "example": "Do you have a high chair?"
+        },
+        {
+          "code": "family.child_services",
+          "example": "Is babysitting available?"
+        }
+      ]
+    },
+    {
+      "code": "transport.service",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Where and when do you need transport?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "transport.taxi_booking",
+          "example": "Can you arrange a taxi?"
+        },
+        {
+          "code": "transport.airport_transfer",
+          "example": "Please arrange an airport transfer."
+        },
+        {
+          "code": "transport.parking_access",
+          "example": "I cannot enter the car park."
+        },
+        {
+          "code": "transport.bike_rental",
+          "example": "Can I rent a bicycle?"
+        },
+        {
+          "code": "transport.tours",
+          "example": "Can you arrange a city tour?"
+        }
+      ]
+    },
+    {
+      "code": "delivery.package",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Which delivery are you expecting?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "delivery.food_delivery",
+          "example": "Where should my food delivery arrive?"
+        },
+        {
+          "code": "delivery.package_receipt",
+          "example": "Has my package arrived?"
+        },
+        {
+          "code": "delivery.collection",
+          "example": "Can I collect my parcel?"
+        }
+      ]
+    },
+    {
+      "code": "communication.preference",
+      "action": "staff_review",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [
+        "staff"
+      ],
+      "clarification": "Which communication preference would you like to change?",
+      "escalation_policy": "staff",
+      "specific_intents": [
+        {
+          "code": "communication.language_change",
+          "example": "Please speak Spanish."
+        },
+        {
+          "code": "communication.stop_messages",
+          "example": "Stop sending me messages."
+        },
+        {
+          "code": "communication.human_agent",
+          "example": "I want to speak to a person."
+        }
+      ]
+    },
+    {
+      "code": "task.follow_up",
+      "action": "task_workflow",
+      "required_entities": [
+        "task_reference"
+      ],
+      "defaults": {},
+      "dependencies": [
+        "conversation_tasks"
+      ],
+      "clarification": "Which request are you referring to?",
+      "escalation_policy": "staff_if_ambiguous_or_started",
+      "specific_intents": [
+        {
+          "code": "task.status",
+          "example": "Where is the blanket I requested?"
+        },
+        {
+          "code": "task.cancel",
+          "example": "Cancel my towel request."
+        },
+        {
+          "code": "task.modify",
+          "example": "Make it three instead."
+        },
+        {
+          "code": "task.completed",
+          "example": "The towels have arrived."
+        },
+        {
+          "code": "task.not_completed",
+          "example": "The problem is still not fixed."
+        }
+      ]
+    },
+    {
+      "code": "conversation.social",
+      "action": "reply",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [],
+      "clarification": "How can I help with your stay?",
+      "escalation_policy": "none",
+      "specific_intents": [
+        {
+          "code": "conversation.greeting",
+          "example": "Hello"
+        },
+        {
+          "code": "conversation.thanks",
+          "example": "Thank you"
+        }
+      ]
+    },
+    {
+      "code": "conversation.clarification",
+      "action": "clarify",
+      "required_entities": [],
+      "defaults": {},
+      "dependencies": [],
+      "clarification": "What item or service would you like?",
+      "escalation_policy": "none",
+      "specific_intents": [
+        {
+          "code": "conversation.unknown",
+          "example": "Can I have extra?"
+        },
+        {
+          "code": "conversation.clarification",
+          "example": "What do you mean?"
+        },
+        {
+          "code": "conversation.multiple_intents",
+          "example": "I need towels and the AC is broken."
+        }
+      ]
+    },
+    {
+      "code": "booking.new",
+      "action": "booking_workflow",
+      "required_entities": [
+        "check_in",
+        "check_out",
+        "adults"
+      ],
+      "defaults": {},
+      "dependencies": [
+        "pms_booking"
+      ],
+      "clarification": "What dates and number of guests should we check?",
+      "escalation_policy": "staff_if_unavailable",
+      "specific_intents": [
+        {
+          "code": "booking.new",
+          "example": "I want to book a room."
+        }
+      ]
+    }
+  ],
+  "workflow_aliases": {
+    "fb.breakfast_add": "upsell.service",
+    "stay.late_checkout": "upsell.service",
+    "fo.room_upgrade": "upsell.service",
+    "wellness.spa_booking": "upsell.service",
+    "family.baby_cot": "hk.special_arrangement"
+  }
+}

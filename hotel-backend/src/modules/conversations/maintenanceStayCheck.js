@@ -1,3 +1,4 @@
+import { classifyGuestIntent } from './guestIntent.js';
 import { deliveryContext, matchDeliveryStay } from './deliveryStayCheck.js';
 import { housekeepingDelivery } from './housekeepingIntent.js';
 
@@ -14,14 +15,7 @@ export const MAINTENANCE_PATTERNS = [
 export const maintenanceQuestion = 'I am sorry about the problem. Please tell me your room number and the full name on the reservation so we can check your stay before arranging maintenance.';
 export const maintenanceHandoffReply = 'I could not confirm your room for this request. I have passed it to Front Office to check your stay and arrange the next steps. A technician visit has not been confirmed.';
 export function isMaintenanceRequest(text) {
-  if (MAINTENANCE_PATTERNS[0].regex.test(text)) return true;
-  if (/\b(?:remote|batter(?:y|ies))\b/i.test(text) && /\b(?:dead|flat|run out|ran out|replace|replacement)\b/i.test(text)) return true;
-  const fault = /\b(?:broken|not working|doesn.t work|isn.t working|won.t|does not work|leaks?|leaking|clogged|blocked|damaged|repair|fix|sparking|flickering|noisy|too loud|stuck|overflowing|no (?:hot water|heating|power))\b/i.test(text);
-  // Comfort is often the reason for an item request, not evidence of broken equipment.
-  if (housekeepingDelivery(text) && !fault) return false;
-  const temperatureComplaint = /\b(?:room|water|shower|heating|ac)\b.{0,30}\b(?:cold|hot|freezing)\b/i.test(text);
-  // Equipment nouns alone are often questions about hotel facilities or supplies.
-  return (fault || temperatureComplaint) && MAINTENANCE_PATTERNS.some(p => p.regex.test(text));
+  return classifyGuestIntent(text).intents.some(intent => ['create_maintenance_task', 'emergency_escalation'].includes(intent.action));
 }
 export function maintenanceContext(db, context, now = Date.now()) {
   // A new item request must not be consumed as the name answer to an old repair prompt.

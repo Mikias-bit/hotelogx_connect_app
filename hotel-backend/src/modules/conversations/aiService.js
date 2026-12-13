@@ -1,7 +1,11 @@
-import { MAINTENANCE_PATTERNS, isMaintenanceRequest, maintenanceContext, maintenanceStayDecision, saveMaintenanceReview, maintenanceAcknowledgment } from './maintenanceStayCheck.js';
+import { retrieveHotelKnowledge } from '../knowledge/knowledgeRetrieval.js';
+import { operationalKnowledge, recordKnowledgeGap, classifyCatalogueRequest, resumeServiceTiming } from '../knowledge/knowledgePolicy.js';
+import { classifyGuestIntent, isOperationalIntent, allowsPmsIntent } from './guestIntent.js';
+import { createIntentTasks, handleTaskIntent } from './guestIntentTasks.js';
+import { maintenanceContext, maintenanceStayDecision, saveMaintenanceReview } from './maintenanceStayCheck.js';
 import { checkGuestSafety, recordSafetyDecision, guestSafetyInstructions } from './guestSafety.js';
 import { redactSensitiveText } from '../pms/guestToolSafety.js';
-import { routeTechnicalRequest, deliveryRouting, departmentAvailable } from '../tasks/technicalRouting.js';
+import { routeTechnicalRequest } from '../tasks/technicalRouting.js';
 import { roomBindingMethods, verifiedStayRoom } from './verifiedStayRoom.js';
 import { basicDelivery, deliveryContext, matchDeliveryStay, deliveryUnavailable } from './deliveryStayCheck.js';
 import { createHotelInformationAnswerer } from './hotelInformation.js';
@@ -11,7 +15,7 @@ import { housekeepingDelivery, housekeepingRoomQuestion, resolveHousekeepingFoll
 import { checkinRoomDecision } from '../pms/guestMessaging.js';
 import { captureReservationRequests } from '../pms/reservationRequests.js';
 import { prepareCatalogueReply, guardedQuote, reserveQuoteDelivery } from '../upsells/upsellRecommendations.js';
-import { createGuestTask, guestReplyNeedsReview } from '../operations/guestHandoffs.js';
+import { guestReplyNeedsReview } from '../operations/guestHandoffs.js';
 import { savePmsHandoff } from '../pms/pmsHandoff.js';
 import { verificationHandoffReply } from '../pms/guestVerification.js';
 import crypto from 'node:crypto';
@@ -34,38 +38,13 @@ const STOPWORDS = new Set([
 ]);
 
 /**
- * Housekeeping intent keywords map and dictionary
- */
-const HOUSEKEEPING_PATTERNS = [
-  { regex: /\bheaters?\b/i, item: 'Portable heater availability check', priority: 'Normal', department: 'Front Office' },
-  { regex: /\b(towel|towels|bath towel|hand towel|face towel)\b/i, item: 'Fresh towels', priority: 'Normal' },
-  { regex: /\b(pillow|pillows|extra pillow|feather pillow)\b/i, item: 'Extra pillows', priority: 'Normal' },
-  { regex: /\b(blanket|blankets|duvet|bedsheet|bed sheet|linen)\b/i, item: 'Extra bedding / blanket', priority: 'Normal' },
-  { regex: /\b(baby cot|cot|crib|baby bed)\b/i, item: 'Baby cot setup', priority: 'High' },
-  { regex: /\b(toiletries|shampoo|conditioner|soap|body wash|shower gel)\b/i, item: 'Toiletries replenishment', priority: 'Normal' },
-  { regex: /\b(dental kit|toothbrush|toothpaste|shaving kit|razor)\b/i, item: 'Dental / vanity kit', priority: 'Normal' },
-  { regex: /\b(slipper|slippers|bathrobe|robe)\b/i, item: 'Bathrobes & slippers', priority: 'Normal' },
-  { regex: /\b(water bottle|bottles of water|drinking water)\b/i, item: 'Complimentary water bottles', priority: 'Normal' },
-  { regex: /\b(iron|ironing board|steamer)\b/i, item: 'Iron & ironing board', priority: 'Normal' },
-  { regex: /\b(clean|cleaning|clean my room|housekeeping|make up room|service room)\b/i, item: 'Room cleaning service', priority: 'High' },
-  { regex: /\b(trash|rubbish|garbage|empty bin|bin)\b/i, item: 'Trash clearance', priority: 'Normal' },
-  { regex: /\b(toilet paper|tissue|tissues|napkins)\b/i, item: 'Tissue / toilet roll refill', priority: 'Normal' },
-];
-
-/**
  * Format current time as HH:MM
  */
 function getClockTime(date = new Date()) {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-/**
- * Calculate due time (minutes added to current time)
- */
-function getDueTime(minutesToAdd = 20) {
-  const d = new Date(Date.now() + minutesToAdd * 60 * 1000);
-  return getClockTime(d);
-}
+
 
 /**
  * Extract room number from message or reservation context
@@ -88,85 +67,8 @@ export function extractRoomNumber(messageText = '', conversation = null, guest =
  * RAG Knowledge Retrieval Layer:
  * Retrieves relevant KnowledgeChunk records and hotel profile policies for a specific hotelId
  */
-export async function retrieveRelevantKnowledge(hotelId, queryText) {
-  if (!hotelId || !queryText) {
-    return { chunks: [], docNames: [], contextText: '', hasKnowledge: false };
-  }
-
-  try {
-    const rawWords = queryText
-      .toLowerCase()
-      .replace(/[^\w\s]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length > 2 && !STOPWORDS.has(w));
-
-    // 1. Fetch chunks strictly filtered by hotelId for tenant isolation
-    const chunks = await prisma.knowledgeChunk.findMany({
-      where: { hotelId },
-      include: {
-        knowledgeDoc: {
-          select: { name: true, category: true },
-        },
-      },
-      take: 50,
-    });
-
-    // 2. Fetch baseline hotel profile (check-in, check-out, amenities, contacts)
-    const hotel = await prisma.hotel.findUnique({
-      where: { id: hotelId },
-      select: {
-        name: true,
-        checkIn: true,
-        checkOut: true,
-        phone: true,
-        email: true,
-        website: true,
-        description: true,
-      },
-    }).catch(() => null);
-
-    const scoredChunks = [];
-    for (const chunk of chunks) {
-      const contentLower = chunk.content.toLowerCase();
-      let score = 0;
-      for (const word of rawWords) {
-        if (contentLower.includes(word)) {
-          score += 2;
-        }
-      }
-      if (score > 0) {
-        scoredChunks.push({
-          ...chunk,
-          score,
-          docName: chunk.knowledgeDoc?.name || 'Hotel Policy',
-        });
-      }
-    }
-
-    scoredChunks.sort((a, b) => b.score - a.score);
-    const topChunks = scoredChunks.slice(0, 3);
-    const docNames = [...new Set(topChunks.map((c) => c.docName))];
-
-    let contextText = '';
-    if (hotel) {
-      contextText += `Hotel Profile Baseline:\n- Hotel: ${hotel.name}\n- Check-in Time: ${hotel.checkIn}\n- Check-out Time: ${hotel.checkOut}\n- Contact Phone: ${hotel.phone}\n- Contact Email: ${hotel.email}\n- Description: ${hotel.description || 'Boutique hotel'}\n\n`;
-    }
-
-    if (topChunks.length > 0) {
-      contextText += `Relevant Stored Hotel Policy Documents:\n` + topChunks.map((c, i) => `[Source ${i + 1}: ${c.docName}]\n${c.content}`).join('\n\n');
-    }
-
-    return {
-      chunks: topChunks,
-      docNames,
-      contextText,
-      hotelProfile: hotel,
-      hasKnowledge: topChunks.length > 0 || Boolean(hotel),
-    };
-  } catch (err) {
-    console.warn('[RAG Retrieval Warning]:', err.message);
-    return { chunks: [], docNames: [], contextText: '', hotelProfile: null, hasKnowledge: false };
-  }
+export async function retrieveRelevantKnowledge(hotelId, queryText, database = prisma) {
+  return retrieveHotelKnowledge(database, hotelId, queryText);
 }
 
 /**
@@ -446,7 +348,15 @@ function dispatchOutboundEmail({ channel, conversation, guest, hotelId, conversa
 export async function answerGuestInformation(args, database = prisma) {
   const guestVerification = createGuestVerification({ db: database });
   return createHotelInformationAnswerer({
-    retrieve: retrieveRelevantKnowledge, generate: generateWithGemini,
+    retrieve: (hotelId, text) => retrieveRelevantKnowledge(hotelId, text, database), generate: generateWithGemini,
+    onSources: async sources => {
+      if (args.onSources) args.onSources(sources);
+      if (!sources.length) return;
+      const current = await database.conversation.findFirst({ where: { id: args.conversationId, guest: { hotelId: args.hotelId } } });
+      if (!current) return;
+      let previous = []; try { previous = JSON.parse(current.knowledgeUsed || '[]'); } catch { /* malformed legacy metadata */ }
+      await database.conversation.updateMany({ where: { id: args.conversationId, guest: { hotelId: args.hotelId } }, data: { knowledgeUsed: JSON.stringify([...new Set([...previous, ...sources.map(s => s.name)])].slice(-8).map(name => String(name).slice(0, 200))) } });
+    },
     policy: input => evaluateAiPolicy({ ...input, database }),
     reservation: async context => {
       // Never use an unverified CRM reservation or a guest-supplied reservation ID.
@@ -456,6 +366,7 @@ export async function answerGuestInformation(args, database = prisma) {
       return result;
     },
     onMissing: async context => {
+      await recordKnowledgeGap(database, context);
       // Keep an existing handoff intact; the new inbound question is already visible.
       await database.conversation.updateMany({ where: { id: context.conversationId,
         guest: { hotelId: context.hotelId }, aiStatus: 'ai-handling' }, data: {
@@ -512,6 +423,7 @@ export async function processGuestMessageAI({
     if (!requiresApproval && !deferEmailDelivery) dispatchOutboundEmail({ channel, conversation, guest, hotelId: effectiveHotelId, conversationId, text: safeReply });
     return { handled: true, type: safety.code === 'guest_privacy' ? 'privacy' : 'guest_safety', requiresApproval, aiStatus: safety.staffReview || conversation.aiStatus === 'escalated' ? 'escalated' : requiresApproval ? 'human-takeover' : 'ai-handling', message, replyText: safeReply, suggestedReply: safeReply, policy };
   }
+  messageText = await resumeServiceTiming(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
   const maintenance = await maintenanceContext(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
   const delivery = maintenance || await deliveryContext(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
   messageText = delivery?.request || await resolveHousekeepingFollowUp(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
@@ -520,24 +432,66 @@ export async function processGuestMessageAI({
   let deliveryEvidence = '';
   const timeStr = getClockTime();
 
+  let intentPlan = classifyGuestIntent(messageText);
+  if (intentPlan.intent === 'conversation.unknown') {
+    const history = await database.message.findMany({ where: { conversationId, channel, conversation: { guest: { hotelId: effectiveHotelId } } }, orderBy: { createdAt: 'desc' }, take: 6 });
+    if (history[0]?.author === 'guest' && history[0].body === messageText) history.shift();
+    intentPlan = classifyGuestIntent(messageText, { history: history.reverse() });
+    const verification = database.pmsGuestVerification ? await database.pmsGuestVerification.findUnique({ where: { conversationId } }) : null;
+    if (intentPlan.intent === 'conversation.unknown' && verification?.hotelId === effectiveHotelId && !['verified', 'cancelled'].includes(verification.status)) {
+      intentPlan = { ...intentPlan, intent: 'stay.verification', action: 'reservation_workflow', needs_clarification: false, intents: [{ intent: 'stay.verification', parent: 'stay.management', action: 'reservation_workflow', entities: {} }] };
+    }
+  }
+  intentPlan = await classifyCatalogueRequest(database, effectiveHotelId, intentPlan, messageText);
   const serviceRequest = await captureReservationRequests(database, { hotelId: effectiveHotelId, conversationId, messageText });
   if (serviceRequest) return serviceRequest;
 
+  const operational = isOperationalIntent(intentPlan);
+  const intentReply = async (replyText, { staffReview = false, urgent = false, task, sources = [], intentContext, type = 'intent_clarification' } = {}) => {
+    if (staffReview) {
+      const changed = await database.conversation.updateMany({ where: { id: conversationId, guest: { hotelId: effectiveHotelId } }, data: {
+        aiStatus: 'escalated', escalation: JSON.stringify({ kind: 'guest_intent', urgency: urgent ? 'Urgent' : 'High', department: 'Front Office', reason: `Guest intent: ${intentPlan.intent}`, raisedAt: new Date().toISOString(), suggested: messageText.slice(0, 1000) }),
+      } });
+      if (changed.count !== 1) throw new Error('Conversation hotel mismatch');
+    }
+    const policy = await evaluateAiPolicy({ hotelId: effectiveHotelId, messageText, guest, database, strict: deferEmailDelivery });
+    const config = database.aiConfig ? await database.aiConfig.findUnique({ where: { hotelId: effectiveHotelId } }) : null;
+    // A staffed escalation and a fixed emergency advisory are separate actions.
+    const emergencyAdvisory = type === 'guest_emergency' && (await database.hotel.findUnique({ where: { id: effectiveHotelId }, select: { aiMode: true } }))?.aiMode === 'Autonomous';
+    const requiresApproval = (policy.requiresApproval && !emergencyAdvisory) || config?.autoReply === false || conversation.aiStatus !== 'ai-handling';
+    const message = requiresApproval ? null : await database.message.create({ data: { id: `m-${crypto.randomUUID()}`, conversationId, author: 'ai', channel, body: replyText, knowledge: JSON.stringify(sources.map(s => s.name)), knowledgeReferences: sources, ...(intentContext ? { intentContext } : {}), at: timeStr, deliveryStatus: 'pending' } });
+    if (!requiresApproval && !deferEmailDelivery) dispatchOutboundEmail({ channel, conversation, guest, hotelId: effectiveHotelId, conversationId, text: replyText });
+    return { handled: true, type, requiresApproval, aiStatus: staffReview ? 'escalated' : requiresApproval ? 'human-takeover' : 'ai-handling', replyText, suggestedReply: replyText, message, task, intentClassification: intentPlan, policy };
+  };
+  if (intentPlan.action === 'emergency_escalation') return intentReply('If anyone is in immediate danger, contact local emergency services and hotel reception now. Move away from the danger if it is safe to do so. Front Office has been alerted to review your message; this does not confirm that help has been dispatched.', { staffReview: true, urgent: true, type: 'guest_emergency' });
+  if (intentPlan.action === 'task_workflow') {
+    const outcome = await handleTaskIntent(database, { hotelId: effectiveHotelId, conversationId, channel, messageText }, intentPlan.intents[0]);
+    return intentReply(outcome.replyText || outcome.clarification, { staffReview: outcome.staffReview, task: outcome.task, type: 'task_follow_up' });
+  }
+  if (intentPlan.action === 'reply') return intentReply(intentPlan.intent === 'conversation.thanks' ? 'You are welcome. Let us know if you need anything else during your stay.' : 'Hello! How can I help with your stay?', { type: 'conversation' });
+
+
   const urgentTechnical = maintenance && routeTechnicalRequest(messageText).urgent;
-  const repairReport = maintenance && (urgentTechnical || /\b(not working|doesn.t work|isn.t working|broken|leak(?:ing)?|clogged|repair|fix|damaged)\b/i.test(messageText));
-  const information = repairReport || housekeepingDelivery(messageText) ? null : await answerGuestInformation({ hotelId: effectiveHotelId, conversationId, messageText, guest }, database);
+  let informationSources = [];
+  const information = operational || intentPlan.intents.some(i => ['complaint.service', 'communication.preference'].includes(i.parent)) ? null : await answerGuestInformation({ hotelId: effectiveHotelId, conversationId, messageText, guest, onSources: sources => { informationSources = sources; } }, database);
   if (information) {
     const current = await database.conversation.findUnique({ where: { id: conversationId } });
     const config = await database.aiConfig.findUnique({ where: { hotelId: effectiveHotelId } });
     const requiresApproval = config?.autoReply === false || !['ai-handling', 'escalated'].includes(current?.aiStatus);
     const message = requiresApproval ? null : await database.message.create({ data: {
       id: `m-info-${crypto.randomUUID()}`, conversationId, author: 'ai', channel,
-      body: information, at: timeStr, deliveryStatus: 'pending',
+      body: information, knowledge: JSON.stringify(informationSources.map(s => s.name)), knowledgeReferences: informationSources, at: timeStr, deliveryStatus: 'pending',
     } });
     if (!requiresApproval && !deferEmailDelivery) dispatchOutboundEmail({ channel, conversation, guest,
       hotelId: effectiveHotelId, conversationId, text: information });
     return { handled: true, requiresApproval, aiStatus: current?.aiStatus, type: 'hotel_information',
-      message, replyText: information, suggestedReply: information };
+      message, replyText: information, suggestedReply: information, knowledgeUsed: informationSources.map(s => s.name) };
+  }
+
+  if (intentPlan.action === 'staff_review') return intentReply('Your request has been passed to Front Office for review. The requested service or change has not yet been confirmed.', { staffReview: true, urgent: intentPlan.intents[0].escalation_policy === 'urgent', type: 'guest_intent_review' });
+  if (intentPlan.needs_clarification) {
+    await recordKnowledgeGap(database, { hotelId: effectiveHotelId, conversationId, messageText });
+    return intentReply(intentPlan.clarification);
   }
 
   // A department's completion is not the guest's confirmation. Keep later guest
@@ -548,8 +502,25 @@ export async function processGuestMessageAI({
     replyText: 'Thank you for the update. Our Front Office team will check this with you and the responsible department.',
     escalation: { kind: 'guest_follow_up', reason: 'Guest replied while a department handoff needs Front Office review', urgency: urgentTechnical ? 'Urgent' : 'High', raisedAt: timeStr, suggested: urgentTechnical ? 'Urgent safety report: immediately review and coordinate a safe response with Maintenance.' : 'Review the guest reply and resolve or reopen the original work.' } };
 
-  const routineDelivery = housekeepingDelivery(messageText);
-  const maintenanceRequest = isMaintenanceRequest(messageText);
+  let operationalSources = [];
+  if (operational) {
+    let checked;
+    try { checked = await operationalKnowledge(database, effectiveHotelId, intentPlan); }
+    catch { return intentReply('The hotel service information could not be checked. Front Office needs to review your request.', { staffReview: true }); }
+    operationalSources = checked.sources.map(s => ({ id: `entry:${s.id}:v${s.version}`, name: s.title, category: s.category }));
+    if (checked.review) return intentReply(checked.reason, { staffReview: true, sources: operationalSources });
+    if (checked.clarification) return intentReply(checked.clarification, { sources: operationalSources, intentContext: { kind: 'service_timing', request: messageText } });
+    intentPlan = checked.plan;
+    if (database.knowledgeChunk && database.knowledgeEntry) {
+      try {
+        const reference = await retrieveRelevantKnowledge(effectiveHotelId, messageText, database);
+        operationalSources.push(...reference.sources);
+      } catch { /* Optional supporting documents never override the checked structured workflow. */ }
+    }
+  }
+
+  const routineDelivery = intentPlan.intents.some(i => i.action === 'create_housekeeping_task') ? { normalized: messageText } : null;
+  const maintenanceRequest = intentPlan.intents.some(i => i.action === 'create_maintenance_task');
   const roomRequest = routineDelivery || maintenanceRequest;
   let maintenanceReview = false;
   let linkedRoomReply;
@@ -600,7 +571,7 @@ export async function processGuestMessageAI({
     }
   }
 
-  if (process.env.PMS_MCP_URL && process.env.PMS_MCP_CONTEXT_KEY && !routineDelivery && !maintenanceRequest && !linkedRoomReply) {
+  if (process.env.PMS_MCP_URL && process.env.PMS_MCP_CONTEXT_KEY && allowsPmsIntent(intentPlan) && !routineDelivery && !maintenanceRequest && !linkedRoomReply) {
     const verificationContext = { hotelId: effectiveHotelId, conversationId };
     const verifiedBinding = await guestVerification.validBinding(verificationContext);
     if (verifiedBinding) {
@@ -614,7 +585,7 @@ export async function processGuestMessageAI({
     const effectiveMessage = verificationResult?.resumeRequest || messageText;
     const since = await guestVerification.historySince(verificationContext);
     const history = verificationResult?.resumeRequest ? [] : await database.message.findMany({ where: { conversationId, ...(since ? { createdAt: { gt: since } } : {}) }, orderBy: { createdAt: 'desc' }, take: 16 });
-    const knowledge = verificationResult && !verificationResult.resumeRequest ? { contextText: '', docNames: [] } : await retrieveRelevantKnowledge(effectiveHotelId, effectiveMessage);
+    const knowledge = verificationResult && !verificationResult.resumeRequest ? { contextText: '', docNames: [] } : await retrieveRelevantKnowledge(effectiveHotelId, effectiveMessage, database);
     const result = verificationResult && !verificationResult.resumeRequest ? verificationResult : await runPmsAiTools({ hotelId: effectiveHotelId, conversationId, messageText: effectiveMessage,
       history: history.reverse(), knowledge: knowledge.contextText || '', verification: guestVerification,
       executeQuote: (args, execute) => guardedQuote(database, effectiveHotelId, conversationId, args, execute) });
@@ -661,275 +632,38 @@ export async function processGuestMessageAI({
     }
   }
 
-  // Generic assistance does not manufacture catalogue offers.
   const detectedUpsells = [];
-
-  // 2. Check for Maintenance Intent (Checked first so leaks, broken pipes, AC issues are prioritized over routine housekeeping)
-  for (const pattern of MAINTENANCE_PATTERNS) {
-    if (maintenanceRequest && pattern.regex.test(messageText)) {
-      const policy = await evaluateAiPolicy({ database, strict: deferEmailDelivery,
-        hotelId: effectiveHotelId,
-        messageText,
-        guest,
-        intentType: 'maintenance',
-      });
-
-      const issueId = `MT-${Date.now().toString().slice(-4)}`;
-      const taskId = `t-${crypto.randomUUID()}`;
-      const routingHotel = await database.hotel.findUnique({ where: { id: effectiveHotelId }, select: { technicalTaskRouting: true, timezone: true } });
-      const routing = routeTechnicalRequest(messageText, routingHotel?.technicalTaskRouting, routingHotel?.timezone);
-      const maintenanceUnavailable = routing.department === 'Maintenance' && !routing.frontOfficeAssist && !departmentAvailable('Maintenance', routingHotel?.technicalTaskRouting, routingHotel?.timezone);
-
-      // Route the checked request without promising dispatch or a visit time.
-      const task = await createGuestTask(database, {
-        data: {
-          id: taskId,
-          hotelId: effectiveHotelId,
-          title: `Inspect ${pattern.issue} — Room ${room}`,
-          detail: `Reported by ${guestName} via ${channel}: "${messageText.trim()}"${deliveryEvidence ? `\n${deliveryEvidence}` : ''}\n${routing.guidance}${maintenanceUnavailable ? '\nMaintenance is off duty. Front Office must review and coordinate assistance; repair remains with Maintenance.' : ''}`,
-          room,
-          guest: guestName,
-          department: routing.department,
-          frontOfficeAssist: !!routing.frontOfficeAssist,
-          technicalCategory: routing.category,
-          priority: routing.priority,
-          status: 'New',
-          createdAt: new Date().toISOString(),
-          due: maintenanceUnavailable ? undefined : getDueTime(20),
-          source: 'AI Detection',
-          conversationId,
-          trail: {
-            create: [
-              {
-                at: timeStr,
-                text: `Automated AI Task created for ${routing.department} (${issueId})${deliveryEvidence ? ` - ${deliveryEvidence}` : ''}`,
-                via: 'ai',
-              },
-            ],
-          },
-        },
-      }, 'ai', { limitGuestRequests: true }).catch(async error => {
-        if (error.code === 'GUEST_TASK_LIMIT') await recordSafetyDecision(database, { hotelId: effectiveHotelId, conversationId }, { code: 'repeated_room_requests', staffReview: true });
-        return null;
-      });
-
-      if (!task || routing.urgent || maintenanceUnavailable) await saveMaintenanceReview(database, { hotelId: effectiveHotelId, conversationId, messageText, urgent: routing.urgent, offDuty: maintenanceUnavailable });
-      const aiReplyBody = routing.frontOfficeAssist && task
-        ? `I have recorded your request for room ${room}. Front Office can help while ${routing.department} is off duty; the request also remains with ${routing.department} until completed.`
-        : maintenanceAcknowledgment(task, room);
-
-      if (policy.requiresApproval) {
-        return {
-          handled: true,
-          requiresApproval: true,
-          aiStatus: !task || routing.urgent || maintenanceUnavailable || policy.escalate ? 'escalated' : 'human-takeover',
-          type: 'maintenance',
-          task,
-          replyText: aiReplyBody,
-          suggestedReply: aiReplyBody,
-          upsellIdeas: detectedUpsells,
-          policy,
-          escalation: policy.escalate ? {
-            reason: policy.escalationReason || 'Policy escalation',
-            urgency: policy.topic === 'Safety issues' ? 'Urgent' : 'High',
-            raisedAt: timeStr,
-            suggested: aiReplyBody,
-          } : null,
-        };
-      }
-
-      const aiMsg = await database.message.create({
-        data: {
-          id: `m-${crypto.randomUUID()}`,
-          conversationId,
-          author: 'ai',
-          channel,
-          body: aiReplyBody,
-          at: timeStr,
-          confidence: 0.96,
-        },
-      });
-
-      if (!deferEmailDelivery) dispatchOutboundEmail({
-        channel,
-        conversation,
-        guest,
-        hotelId: effectiveHotelId,
-        conversationId,
-        text: aiReplyBody,
-      });
-
-      return {
-        handled: true,
-        requiresApproval: false,
-        aiStatus: task && !routing.urgent && !maintenanceUnavailable ? 'ai-handling' : 'escalated',
-        type: 'maintenance',
-        task,
-        message: aiMsg,
-        replyText: aiReplyBody,
-        suggestedReply: aiReplyBody,
-        upsellIdeas: detectedUpsells,
-        policy,
-      };
+  if (operational) {
+    if (intentPlan.intents.some(i => i.entities.service_config?.required_fields.includes('reservation_id'))) {
+      const verified = await guestVerification.validBinding({ hotelId: effectiveHotelId, conversationId });
+      if (!verified?.reservationId) return intentReply('Front Office needs to verify your stay before arranging this service.', { staffReview: true });
     }
-  }
-
-  // 3. Check for Housekeeping Intent
-  for (const pattern of HOUSEKEEPING_PATTERNS) {
-    if (pattern.regex.test(routineDelivery?.normalized || messageText)) {
-      const policy = await evaluateAiPolicy({ database, strict: deferEmailDelivery,
-        hotelId: effectiveHotelId,
-        messageText,
-        guest,
-        intentType: 'housekeeping',
-      });
-
-      const routingHotel = await database.hotel.findUnique({ where: { id: effectiveHotelId }, select: { technicalTaskRouting: true, timezone: true } });
-      const isDelivery = !['Room cleaning service', 'Baby cot setup', 'Trash clearance'].includes(pattern.item);
-      const routing = isDelivery && !pattern.department ? deliveryRouting(routingHotel?.technicalTaskRouting, routingHotel?.timezone) : { department: pattern.department || 'Housekeeping', frontOfficeAssist: false };
-      const { department, frontOfficeAssist } = routing;
-      const itemTitle = `${pattern.item} — Room ${room}`;
-      const taskId = `t-${crypto.randomUUID()}`;
-      const dueTime = getDueTime(pattern.priority === 'High' ? 15 : 25);
-
-      // Create Task in Database
-      const task = await createGuestTask(database, {
-        data: {
-          id: taskId,
-          hotelId: effectiveHotelId,
-          title: itemTitle,
-          detail: `Guest request via ${channel}: "${messageText.trim()}"${deliveryEvidence ? `\n${deliveryEvidence}` : ''}`,
-          room,
-          guest: guestName,
-          department,
-          frontOfficeAssist,
-          ...(isDelivery && !pattern.department ? { technicalCategory: 'guest_delivery' } : {}),
-          priority: pattern.priority,
-          status: 'New',
-          createdAt: new Date().toISOString(),
-          due: dueTime,
-          source: channel === 'whatsapp' ? 'WhatsApp' : 'Guest Chat',
-          conversationId,
-          trail: {
-            create: [
-              {
-                at: timeStr,
-                text: `Automated AI Task created for ${department}: "${pattern.item}"${deliveryEvidence ? ` - ${deliveryEvidence}` : ''}`,
-                via: 'ai',
-              },
-            ],
-          },
-        },
-        include: { trail: true },
-      }, 'ai', { limitGuestRequests: true, force: !!pattern.department }).catch(async (err) => {
-        if (err.code === 'GUEST_TASK_LIMIT') {
-          await recordSafetyDecision(database, { hotelId: effectiveHotelId, conversationId }, { code: 'repeated_room_requests', staffReview: true });
-          return null;
-        }
-        if (deferEmailDelivery) throw err;
-        console.error('[AI Service] Task creation error:', err.message);
-        return null;
-      });
-
-      if (!task) {
-        const replyText = 'I could not record another housekeeping request. Front Office needs to review and help arrange it.';
-        return { handled: true, requiresApproval: true, aiStatus: 'escalated', type: 'housekeeping', task: null, replyText, suggestedReply: replyText };
-      }
-
-      // Update Conversation taskIds array
-      try {
-        const existingTaskIds = JSON.parse(conversation.taskIds || '[]');
-        if (!existingTaskIds.includes(taskId)) {
-          existingTaskIds.push(taskId);
-          await database.conversation.update({
-            where: { id: conversationId },
-            data: {
-              taskIds: JSON.stringify(existingTaskIds),
-              lastAt: timeStr,
-            },
-          });
-        }
-      } catch (e) {
-        console.warn('[AI Service] Task IDs update warning:', e.message);
-      }
-
-      // Log Activity Feed Item
-      await database.activityItem.create({
-        data: {
-          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          hotelId: effectiveHotelId,
-          at: timeStr,
-          kind: 'task',
-          text: `AI created task for ${department}: "${itemTitle}"`,
-          meta: `Room ${room}`,
-        },
-      }).catch(() => { });
-
-      const aiReplyBody = task && pattern.department === 'Front Office'
-        ? `Thank you. I have recorded a request for Front Office to check whether a portable heater can be provided for room ${room}. Availability and delivery have not yet been confirmed.`
-        : task
-        ? `Thank you. I have recorded your request for ${pattern.item.toLowerCase()} for room ${room} for ${frontOfficeAssist ? 'Front Office to help while Housekeeping is off duty. It also remains with Housekeeping until completed' : department + ' to review'}.`
-        : 'I could not record the housekeeping request. Please contact Front Office so they can help arrange it.';
-
-      if (policy.requiresApproval) {
-        return {
-          handled: true,
-          requiresApproval: true,
-          aiStatus: policy.escalate ? 'escalated' : 'human-takeover',
-          type: 'housekeeping',
-          task,
-          replyText: aiReplyBody,
-          suggestedReply: aiReplyBody,
-          upsellIdeas: detectedUpsells,
-          policy,
-          escalation: policy.escalate ? {
-            reason: policy.escalationReason || 'Policy escalation',
-            urgency: policy.topic === 'Safety issues' ? 'Urgent' : 'High',
-            raisedAt: timeStr,
-            suggested: aiReplyBody,
-          } : null,
-        };
-      }
-
-      // Save AI Message in Conversation if autonomous
-      const aiMsg = await database.message.create({
-        data: {
-          id: `m-${crypto.randomUUID()}`,
-          conversationId,
-          author: 'ai',
-          channel,
-          body: aiReplyBody,
-          at: timeStr,
-          confidence: 0.98,
-        },
-      });
-
-      if (!deferEmailDelivery) dispatchOutboundEmail({
-        channel,
-        conversation,
-        guest,
-        hotelId: effectiveHotelId,
-        conversationId,
-        text: aiReplyBody,
-      });
-
-      return {
-        handled: true,
-        requiresApproval: false,
-        aiStatus: 'ai-handling',
-        type: 'housekeeping',
-        task,
-        message: aiMsg,
-        replyText: aiReplyBody,
-        suggestedReply: aiReplyBody,
-        upsellIdeas: detectedUpsells,
-        policy,
-      };
+    const policy = await evaluateAiPolicy({ database, strict: deferEmailDelivery, hotelId: effectiveHotelId, messageText, guest, intentType: maintenanceRequest ? 'maintenance' : 'housekeeping' });
+    let created;
+    try {
+      created = await createIntentTasks(database, { hotelId: effectiveHotelId, conversationId, messageText, channel, room, guestName, evidence: deliveryEvidence, knowledgeSources: operationalSources }, intentPlan);
+    } catch (error) {
+      if (error.code === 'GUEST_TASK_LIMIT') await recordSafetyDecision(database, { hotelId: effectiveHotelId, conversationId }, { code: 'repeated_room_requests', staffReview: true });
+      return intentReply('I could not record the request. Front Office needs to review and help arrange it.', { staffReview: true, type: maintenanceRequest ? 'maintenance' : 'housekeeping' });
     }
+    const { tasks, offDuty } = created;
+    if (offDuty) await saveMaintenanceReview(database, { hotelId: effectiveHotelId, conversationId, messageText, offDuty: true });
+    const summaries = tasks.map(task => {
+      if (task.intentEntities?.item === 'heater') return `I have recorded a request for Front Office to check whether a portable heater can be provided for room ${room}. Availability and delivery have not yet been confirmed.`;
+      if (task.frontOfficeAssist) return `I have recorded your ${task.intentEntities?.item || task.intentEntities?.label} request for room ${room}. Front Office can help while ${task.department} is off duty; the request also remains with ${task.department} until completed.`;
+      return `I have recorded a ${task.department === 'Maintenance' ? 'maintenance ' : ''}request for ${task.intentEntities?.item || task.intentEntities?.label} for room ${room} for ${task.department} to review.`;
+    });
+    const replyText = summaries.join(' ') + (tasks.some(t => t.intentEntities?.requested_time_text) ? ' The requested timing has been noted but is not yet confirmed.' : '');
+    const requiresApproval = policy.requiresApproval || conversation.aiStatus !== 'ai-handling';
+    const message = requiresApproval ? null : await database.message.create({ data: { id: `m-${crypto.randomUUID()}`, conversationId, author: 'ai', channel, body: replyText, knowledge: JSON.stringify(operationalSources.map(s => s.name)), knowledgeReferences: operationalSources, at: timeStr, deliveryStatus: 'pending' } });
+    if (!requiresApproval && !deferEmailDelivery) dispatchOutboundEmail({ channel, conversation, guest, hotelId: effectiveHotelId, conversationId, text: replyText });
+    return { handled: true, requiresApproval, aiStatus: offDuty || policy.escalate ? 'escalated' : requiresApproval ? 'human-takeover' : 'ai-handling',
+      type: tasks.length > 1 ? 'multiple_requests' : maintenanceRequest ? 'maintenance' : 'housekeeping', task: tasks[0], tasks,
+      message, replyText, suggestedReply: replyText, policy, knowledgeUsed: operationalSources.map(s => s.name), upsellIdeas: [], intentClassification: { ...intentPlan, guest_context: { verified: deliveryEvidence.startsWith('Verified guest'), room } } };
   }
 
   // 4. Check for Room Availability & Pre-Arrival Booking Inquiry
-  const isAvailabilityInquiry = /\b(availability|available room|rooms available|book a room|booking|rates|rate|price|pricing|vacancy|vacant|cost per night)\b/i.test(messageText);
+  const isAvailabilityInquiry = intentPlan.action === 'booking_workflow';
   if (isAvailabilityInquiry) {
     const policy = await evaluateAiPolicy({ database, strict: deferEmailDelivery,
       hotelId: effectiveHotelId,
@@ -993,100 +727,12 @@ export async function processGuestMessageAI({
     };
   }
 
-  // 5. Hotel Policies, FAQs & General Questions with RAG
-  const rag = await retrieveRelevantKnowledge(effectiveHotelId, messageText);
-  const hotelName = rag.hotelProfile?.name || 'Hotel Front Desk';
-  const policy = await evaluateAiPolicy({ database, strict: deferEmailDelivery,
-    hotelId: effectiveHotelId,
-    messageText,
-    guest,
-    intentType: rag.docNames.length > 0 ? 'knowledge_rag' : 'general',
-  });
-
-  const ragPrompt = `A hotel guest asked: "${messageText}".
-${rag.contextText ? `\nVerified Hotel Information & Stored Policies:\n${rag.contextText}\n` : ''}
-Write a polite, accurate, concise 1-3 sentence response directly answering their question based on the verified hotel policies above.
-- If asking about check-in, check-out, breakfast, parking, wifi, cancellation, or pets, state the exact hours/details from the policies.
-- If the exact answer is not in the documents, give a warm front-desk assistance reply and offer to help.`;
-
-  const ragSystem = `You are the AI Front Desk Assistant for ${hotelName}. Be warm, professional, and strictly accurate to the hotel's policies. Do not invent contradictory policies. Do not use placeholders.`;
-
-  let replyText = await generateWithGemini({
-    prompt: ragPrompt,
-    systemInstruction: ragSystem,
-  });
-
-  if (!replyText) {
-    replyText = 'I could not find the information needed to answer your question. Please contact Front Office for assistance.';
-  }
-
-  // 6. Persist Knowledge Used in Conversation
-  if (rag.docNames.length > 0) {
-    try {
-      const existingKnowledge = JSON.parse(conversation.knowledgeUsed || '[]');
-      const updatedKnowledge = [...new Set([...existingKnowledge, ...rag.docNames])];
-      await database.conversation.update({
-        where: { id: conversationId },
-        data: {
-          knowledgeUsed: JSON.stringify(updatedKnowledge),
-          lastAt: timeStr,
-        },
-      });
-    } catch (_) { }
-  }
-
-  if (policy.requiresApproval) {
-    return {
-      handled: true,
-      requiresApproval: true,
-      aiStatus: policy.escalate ? 'escalated' : 'human-takeover',
-      type: rag.docNames.length > 0 ? 'knowledge_rag' : 'general',
-      replyText,
-      suggestedReply: replyText,
-      knowledgeUsed: rag.docNames,
-      upsellIdeas: detectedUpsells,
-      policy,
-      escalation: policy.escalate ? {
-        reason: policy.escalationReason || 'Policy escalation',
-        urgency: policy.topic === 'Safety issues' ? 'Urgent' : 'High',
-        raisedAt: timeStr,
-        suggested: replyText,
-      } : null,
-    };
-  }
-
-  const aiMsg = await database.message.create({
-    data: {
-      id: `m-${crypto.randomUUID()}`,
-      conversationId,
-      author: 'ai',
-      channel,
-      body: replyText,
-      at: timeStr,
-      knowledge: JSON.stringify(rag.docNames),
-      confidence: rag.docNames.length > 0 ? 0.95 : 0.90,
-    },
-  });
-
-  if (!deferEmailDelivery) dispatchOutboundEmail({
-    channel,
-    conversation,
-    guest,
-    hotelId: effectiveHotelId,
-    conversationId,
-    text: replyText,
-  });
-
-  return {
-    handled: true,
-    requiresApproval: false,
-    aiStatus: 'ai-handling',
-    type: rag.docNames.length > 0 ? 'knowledge_rag' : 'general',
-    message: aiMsg,
-    replyText,
-    suggestedReply: replyText,
-    knowledgeUsed: rag.docNames,
-    upsellIdeas: detectedUpsells,
-    policy,
-  };
+  // Every remaining factual reply uses the same grounded answerer and missing-knowledge path.
+  let sources = [];
+  const answer = await answerGuestInformation({ hotelId: effectiveHotelId, conversationId, messageText, guest,
+    forceInformation: true, onSources: rows => { sources = rows; } }, database);
+  const result = await intentReply(answer || 'Front Office needs to review this question before we can answer it.', { type: 'knowledge_rag', sources });
+  const current = await database.conversation.findFirst({ where: { id: conversationId, guest: { hotelId: effectiveHotelId } } });
+  if (current?.aiStatus === 'escalated') result.aiStatus = 'escalated';
+  return { ...result, knowledgeUsed: sources.map(s => s.name) };
 }

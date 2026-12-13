@@ -52,7 +52,8 @@
     "nodemailer": "^10.0.16",
     "pdf-parse": "^2.4.5",
     "prisma": "^6.4.1",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.2",
+    "jszip": "3.10.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"

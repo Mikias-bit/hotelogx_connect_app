@@ -1,3 +1,4 @@
+import type { KnowledgeEntry, KnowledgeManagementData } from './knowledge';
 import type { ShiftHandover, HandoverInput } from './shiftHandover';
 export type DepartmentHours = { enabled: boolean; start: string; end: string; days: number[] };
 export type TechnicalRouting = { remote_batteries: string; lamp_check: string; tv_help: string; wifi_help: string; departmentHours: Record<'Housekeeping' | 'Maintenance', DepartmentHours> };
@@ -27,7 +28,7 @@ function expireSession() {
 }
 
 async function request<T>(endpoint: string, options: RequestInit = {}, isRetry = false): Promise<T | null> {
-  const strict = endpoint.startsWith('/auth/access-management') || endpoint === '/auth/request-access' || endpoint.startsWith('/pms/guest-welcomes') || endpoint.startsWith('/pms/guest-messaging') || endpoint.startsWith('/shift-handovers') || endpoint === '/upsells/report' || endpoint.startsWith('/guest-handoffs') || (endpoint.startsWith('/conversations/') && (endpoint.endsWith('/resolve') || endpoint.endsWith('/takeover') || endpoint.endsWith('/reply'))) || endpoint.startsWith('/operational-blockers') || endpoint.startsWith('/room-readiness') || endpoint.startsWith('/maintenance-operations') || endpoint.startsWith('/lost-found') || endpoint.startsWith('/operations') || endpoint.startsWith('/pms/upsells') || endpoint.startsWith('/pms/requests') || endpoint.startsWith('/reports') || endpoint.startsWith('/whatsapp/') || endpoint === '/email/test-connection' || endpoint === '/email/disconnect' || endpoint === '/auth/login' || endpoint === '/auth/register' ||
+  const strict = endpoint.startsWith('/knowledge') || endpoint.startsWith('/auth/access-management') || endpoint === '/auth/request-access' || endpoint.startsWith('/pms/guest-welcomes') || endpoint.startsWith('/pms/guest-messaging') || endpoint.startsWith('/shift-handovers') || endpoint === '/upsells/report' || endpoint.startsWith('/guest-handoffs') || (endpoint.startsWith('/conversations/') && (endpoint.endsWith('/resolve') || endpoint.endsWith('/takeover') || endpoint.endsWith('/reply'))) || endpoint.startsWith('/operational-blockers') || endpoint.startsWith('/room-readiness') || endpoint.startsWith('/maintenance-operations') || endpoint.startsWith('/lost-found') || endpoint.startsWith('/operations') || endpoint.startsWith('/pms/upsells') || endpoint.startsWith('/pms/requests') || endpoint.startsWith('/reports') || endpoint.startsWith('/whatsapp/') || endpoint === '/email/test-connection' || endpoint === '/email/disconnect' || endpoint === '/auth/login' || endpoint === '/auth/register' ||
     endpoint.startsWith('/email/oauth/google?') || endpoint.startsWith('/email/oauth/microsoft?') || (endpoint === '/onboarding/profile' && options.method === 'POST');
   const publicAuth = endpoint === '/auth/request-access' || endpoint === '/auth/login' || endpoint === '/auth/register';
   try {
@@ -333,6 +334,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
+  getKnowledgeManagement: () => request<KnowledgeManagementData>('/knowledge/management'),
+  saveKnowledgeEntry: (entry: KnowledgeEntry) => request<KnowledgeEntry>(entry.id ? `/knowledge/entries/${entry.id}` : '/knowledge/entries', { method: entry.id ? 'PUT' : 'POST', body: JSON.stringify(entry) }),
+  deleteKnowledgeEntry: (id: string) => request(`/knowledge/entries/${id}`, { method: 'DELETE' }),
+  approveKnowledgeGap: (id: string, answer: string, category: string) => request(`/knowledge/gaps/${id}/approve`, { method: 'POST', body: JSON.stringify({ answer, category }) }),
+  dismissKnowledgeGap: (id: string) => request(`/knowledge/gaps/${id}/dismiss`, { method: 'POST' }),
   getKnowledge: () => request<any[]>('/knowledge'),
   getKnowledgeDocs: () => request<any[]>('/knowledge'),
   uploadKnowledgeDoc: (file: File, category?: string) => {

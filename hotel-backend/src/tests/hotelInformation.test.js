@@ -18,7 +18,7 @@ test('reservation questions use only the verified PMS reader and missing facts e
     onMissing: async () => { escalations++; },
     generate: async ({ prompt }) => {
       assert.deepEqual(JSON.parse(prompt).verifiedReservation, stay);
-      return JSON.stringify({ informationOnly: true, complete, answer: 'Your departure date is 20 November.' });
+      return JSON.stringify({ informationOnly: true, complete, sourceIds: ['verified-pms'], answer: 'Your departure date is 20 November.' });
     },
   });
   const args = { hotelId: 'hotel-a', conversationId: 'conversation-a', messageText: 'What is my reservation departure date?' };

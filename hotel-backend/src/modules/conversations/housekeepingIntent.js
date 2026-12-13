@@ -1,17 +1,16 @@
-// Recognize ordinary delivery requests before generic "extra" upsell matching.
-// Normalize known item typos only; never guess a different room number.
+import { classifyGuestIntent, normalizeGuestText } from './guestIntent.js';
+
+// Shared classifier owns the item vocabulary; this adapter preserves room-verification callers.
 export function housekeepingDelivery(text = '') {
-  const normalized = text.toLowerCase().replace(/\b(duve|duvett|duvetts|duvets)\b/g, 'duvet')
-    .replace(/\b(pillo|pilow|pilows)\b/g, 'pillow').replace(/\b(towl|towls|towles)\b/g, 'towel');
-  if (/\b(price|cost|charge|buy|purchase|refund|cancel|don't|do not|no longer|not need)\b/i.test(normalized)) return null;
-  const match = /\b(duvet|blankets?|pillows?|towels?|bed ?sheets?|heaters?)\b/i.exec(normalized);
-  if (!match || !/\b(want|need|bring|send|deliver|please|extra|another|more|could|can)\b|\bdo you have\b|\b(?:is|are)\b.{0,30}\bavailable\b/.test(normalized)) return null;
-  return { normalized, item: match[1] };
+  const plan = classifyGuestIntent(text);
+  const request = plan.intents.find(i => i.parent === 'hk.item_request');
+  if (!request || plan.needs_clarification || !['create_housekeeping_task', 'create_multiple_tasks'].includes(plan.action)) return null;
+  return { normalized: normalizeGuestText(text), item: request.entities.item };
 }
 
 export function escalationAcknowledgment(text) {
   return housekeepingDelivery(text)
-    ? 'Thank you, we have received your housekeeping request. Front Office still needs to review the open follow-up and your new message before we can confirm arrangements.'
+    ? 'Thank you, we have received your housekeeping request. This conversation is awaiting Front Office review, and your request is visible to the team. We cannot confirm delivery yet.'
     : 'Thank you, we have received your message. This conversation is awaiting Front Office review, and your new message is visible to the team. We cannot confirm any new arrangements yet.';
 }
 

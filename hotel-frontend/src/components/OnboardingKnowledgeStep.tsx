@@ -1,3 +1,4 @@
+import { knowledgeCategories } from '@/lib/knowledge';
 import { useState, useRef } from "react";
 import { BookOpen, FileText, Plus, Trash2, Upload, Loader2 } from "lucide-react";
 import { addKnowledgeDoc, uploadKnowledgeDoc, removeKnowledgeDoc, useApp } from "@/lib/store";
@@ -5,7 +6,7 @@ import type { KnowledgeDoc } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Badge, Button, Card, Eyebrow, Empty, SectionTitle, statusTone } from "./ui";
 
-const categories: KnowledgeDoc["category"][] = ["Hotel Policies", "Hotel Information", "Local Recommendations", "Upsells"];
+const categories: KnowledgeDoc["category"][] = knowledgeCategories.filter(c => !["Temporary announcements", "Service disruptions", "Seasonal information"].includes(c));
 
 /** The documents most hotels already have — offered so the first upload is not a blank page. */
 const suggestions: { name: string; category: KnowledgeDoc["category"] }[] = [
