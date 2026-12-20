@@ -7,7 +7,7 @@ import { checkGuestSafety, recordSafetyDecision, guestSafetyInstructions } from 
 import { redactSensitiveText } from '../pms/guestToolSafety.js';
 import { routeTechnicalRequest } from '../tasks/technicalRouting.js';
 import { roomBindingMethods, verifiedStayRoom } from './verifiedStayRoom.js';
-import { basicDelivery, deliveryContext, matchDeliveryStay, deliveryUnavailable } from './deliveryStayCheck.js';
+import { basicDelivery, deliveryContext, matchDeliveryStay, deliveryUnavailable, housekeepingContext, housekeepingServiceRequest, housekeepingDetailsQuestion, deliveryDetailsQuestion } from './deliveryStayCheck.js';
 import { createHotelInformationAnswerer } from './hotelInformation.js';
 import { createPmsMcpClient } from '../pms/pmsMcpClient.js';
 import { unpackMcp } from '../pms/pmsAiTools.js';
@@ -425,7 +425,8 @@ export async function processGuestMessageAI({
   }
   messageText = await resumeServiceTiming(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
   const maintenance = await maintenanceContext(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
-  const delivery = maintenance || await deliveryContext(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
+  const housekeeping = maintenance ? null : await housekeepingContext(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
+  const delivery = maintenance || housekeeping || await deliveryContext(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
   messageText = delivery?.request || await resolveHousekeepingFollowUp(database, { hotelId: effectiveHotelId, conversationId, channel, messageText });
   // Unverified conversations must not inherit a PMS guest name/room as AI context.
   let room = delivery?.room || extractRoomNumber(messageText, null, null) || 'not provided';
@@ -526,7 +527,7 @@ export async function processGuestMessageAI({
   let linkedRoomReply;
   if (roomRequest) {
     const existing = await database.pmsConversationBinding.findFirst({ where: { hotelId: effectiveHotelId, conversationId } });
-    const limitedDelivery = routineDelivery && basicDelivery(messageText);
+    const limitedDelivery = routineDelivery && (basicDelivery(messageText) || housekeepingServiceRequest(messageText) || intentPlan.intents.some(i => i.entities.service_id));
     let binding;
     if (maintenanceRequest) {
       let lookupFailed = false;
@@ -553,7 +554,7 @@ export async function processGuestMessageAI({
           if (!binding) linkedRoomReply = deliveryUnavailable;
         }
         catch { linkedRoomReply = deliveryUnavailable; }
-        if (binding || !limitedDelivery) {
+        if (binding) {
           const decision = checkinRoomDecision(binding, room);
           linkedRoomReply = decision.replyText;
           if (decision.room) { room = decision.room; deliveryEvidence = 'Verified guest; current assigned room checked in PMS.'; }
@@ -561,7 +562,7 @@ export async function processGuestMessageAI({
       }
       if (limitedDelivery && !binding && !linkedRoomReply) {
         const checked = await matchDeliveryStay({ db: database, hotelId: effectiveHotelId, room: room === 'not provided' ? undefined : room, name: delivery?.name });
-        linkedRoomReply = checked.replyText;
+        linkedRoomReply = housekeeping && checked.replyText === deliveryDetailsQuestion ? housekeepingDetailsQuestion : checked.replyText;
         if (checked.evidence) { room = checked.room; guestName = checked.name; deliveryEvidence = checked.evidence; }
       }
       const recognitionConfig = await database.guestMessagingConfig.findUnique({ where: { hotelId: effectiveHotelId } });
@@ -649,6 +650,7 @@ export async function processGuestMessageAI({
     const { tasks, offDuty } = created;
     if (offDuty) await saveMaintenanceReview(database, { hotelId: effectiveHotelId, conversationId, messageText, offDuty: true });
     const summaries = tasks.map(task => {
+      if (task.intentCode === 'hk.no_cleaning') return `I have recorded your request not to clean room ${room} on ${task.intentEntities.service_date} for Housekeeping. This records your preference; it does not confirm that the cleaning schedule has already been changed.`;
       if (task.intentEntities?.item === 'heater') return `I have recorded a request for Front Office to check whether a portable heater can be provided for room ${room}. Availability and delivery have not yet been confirmed.`;
       if (task.frontOfficeAssist) return `I have recorded your ${task.intentEntities?.item || task.intentEntities?.label} request for room ${room}. Front Office can help while ${task.department} is off duty; the request also remains with ${task.department} until completed.`;
       return `I have recorded a ${task.department === 'Maintenance' ? 'maintenance ' : ''}request for ${task.intentEntities?.item || task.intentEntities?.label} for room ${room} for ${task.department} to review.`;

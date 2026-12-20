@@ -1,4 +1,5 @@
-import { captureReservationRequests } from '../../pms/reservationRequests.js';
+import { guestMessageText } from '../../conversations/guestMessageText.js';
+import { processInboundGuest, reopenGuestConversation } from '../../conversations/inboundGuestWorkflow.js';
 import { createHash } from 'node:crypto';
 
 export function gmailMessageKey(hotelId, mailbox, providerId) {
@@ -6,7 +7,7 @@ export function gmailMessageKey(hotelId, mailbox, providerId) {
 }
 
 export class GmailInboundProcessor {
-  constructor({ db, automate, send, broadcast, findSent }) { Object.assign(this, { db, automate, send, broadcast, findSent }); }
+  constructor({ db, automate, send, broadcast, findSent, answerInformation }) { Object.assign(this, { db, automate, send, broadcast, findSent, answerInformation }); }
 
   async isProcessed(integration, providerId) {
     const row = await this.db.gmailInboundMessage.findUnique({ where: { id: gmailMessageKey(integration.hotelId, integration.email, providerId) }, select: { status: true } });
@@ -25,6 +26,7 @@ export class GmailInboundProcessor {
   }
 
   async process(integration, message, { assertOwned = async () => {}, recovery = false } = {}) {
+    message = { ...message, text: guestMessageText(message.text, 'email') };
     const hotelId = integration.hotelId;
     const id = gmailMessageKey(hotelId, integration.email, message.id);
     const where = { id };
@@ -43,11 +45,12 @@ export class GmailInboundProcessor {
         await tx.guest.upsert({ where: { id: guestId }, update: {}, create: {
           id: guestId, hotelId, name: name || 'Guest', country: '', language: 'en', tags: JSON.stringify(['Email Contact', message.sender]),
         } });
-        await tx.conversation.upsert({ where: { id: conversationId }, create: {
+        const inboundConversation = await tx.conversation.upsert({ where: { id: conversationId }, create: {
           id: conversationId, guestId, stage: 'Pre-arrival', primaryChannel: 'email', aiStatus: 'ai-handling', sentiment: 'neutral',
           subject: message.subject.slice(0, 100), summary: message.text.slice(0, 200), suggestedReply: '', unread: 1, lastAt: time,
         }, update: { unread: { increment: 1 }, lastAt: time } });
         await tx.message.create({ data: { id: `m-gmail-${id}`, conversationId, author: 'guest', channel: 'email', body: message.text, at: time } });
+        if (!recovery && !message.automated) await reopenGuestConversation(tx, hotelId, inboundConversation);
         return tx.gmailInboundMessage.create({ data: {
           id, hotelId, mailbox: integration.email.toLowerCase(), providerMessageId: message.id,
           conversationId, threadId: message.threadId, sender: message.sender, subject: message.subject,
@@ -62,27 +65,35 @@ export class GmailInboundProcessor {
       receipt = await this.db.$transaction(async tx => {
         const config = await tx.aiConfig.findUnique({ where: { hotelId } });
         const conversation = await tx.conversation.findUnique({ where: { id: receipt.conversationId } });
-        const manual = receipt.suppressReply || config?.autoReply === false || ['human-takeover', 'escalated'].includes(conversation.aiStatus);
-        // Automation writes and its checkpoint commit together. The existing AI
-        // engine defers provider delivery so transaction retries never send mail.
-        const serviceRequest = receipt.suppressReply ? null : await captureReservationRequests(tx, { hotelId, conversationId: receipt.conversationId, messageText: message.text, sender: message.sender });
-        const result = serviceRequest || (manual ? { requiresApproval: true, replyText: '', aiStatus: conversation.aiStatus === 'escalated' ? 'escalated' : 'human-takeover' } : await this.automate({
-          messageText: message.text, conversationId: receipt.conversationId, hotelId, channel: 'email', database: tx, deferEmailDelivery: true,
-        }));
-        if (!result) throw new Error('Gmail automation did not complete');
+        const hotel = await tx.hotel.findUnique({ where: { id: hotelId } });
+        const outcome = await processInboundGuest({ db: tx, hotelId, conversation: { ...conversation, id: receipt.conversationId },
+          messageText: message.text, channel: 'email', messageId: `m-gmail-${id}`, sender: message.sender, hotel, config,
+          suppress: receipt.suppressReply, automate: this.automate, answerInformation: this.answerInformation,
+          acknowledgmentId: `m-gmail-ack-${id}`, at: time });
+        const result = outcome.result || {};
         const taskIds = JSON.parse(conversation.taskIds || '[]');
         for (const task of result.tasks || (result.task ? [result.task] : [])) if (task.id && !taskIds.includes(task.id)) taskIds.push(task.id);
         await tx.conversation.update({ where: { id: receipt.conversationId }, data: {
-          suggestedReply: result.replyText || '', aiStatus: result.aiStatus || (result.requiresApproval ? 'human-takeover' : 'ai-handling'),
-          taskIds: JSON.stringify(taskIds), knowledgeUsed: JSON.stringify(result.knowledgeUsed || []),
+          suggestedReply: result.replyText || outcome.replyText || conversation.suggestedReply || '', aiStatus: result.aiStatus || conversation.aiStatus,
+          taskIds: JSON.stringify(taskIds), ...(result.knowledgeUsed ? { knowledgeUsed: JSON.stringify(result.knowledgeUsed) } : {}),
           ...(result.escalation ? { escalation: JSON.stringify(result.escalation) } : {}),
         } });
-        const saved = { tasksChanged: !!(result.tasks?.length || result.task), replyText: result.replyText || '', requiresApproval: Boolean(result.requiresApproval || result.escalation), messageId: result.message?.id || null };
+        const saved = { tasksChanged: !!(result.tasks?.length || result.task), replyText: outcome.replyText || '', requiresApproval: !outcome.replyText, messageId: outcome.messageId, aiStatus: result.aiStatus || conversation.aiStatus };
         return tx.gmailInboundMessage.update({ where, data: { automationResult: saved } });
       }, { timeout: 90000, maxWait: 10000 });
     }
     const automation = receipt.automationResult;
-    if (!automation.requiresApproval && automation.replyText && receipt.replyStatus !== 'sent') {
+    if (!automation.requiresApproval && automation.replyText && !['sent', 'sending', 'uncertain'].includes(receipt.replyStatus)) {
+      const current = await this.db.conversation.findUnique({ where: { id: receipt.conversationId } });
+      const config = await this.db.aiConfig.findUnique({ where: { hotelId } });
+      const hotel = await this.db.hotel.findUnique({ where: { id: hotelId } });
+      if (config?.autoReply === false || hotel?.aiMode !== 'Autonomous' || !['ai-handling', 'escalated'].includes(current?.aiStatus)
+        || (current.aiStatus === 'escalated' && automation.aiStatus !== 'escalated')) {
+        await this.db.gmailInboundMessage.update({ where, data: { replyStatus: 'cancelled', lastError: 'Automatic reply cancelled after staff or hotel settings changed' } });
+        receipt.replyStatus = 'cancelled';
+      }
+    }
+    if (!automation.requiresApproval && automation.replyText && !['sent', 'cancelled'].includes(receipt.replyStatus)) {
       if (['sending', 'uncertain'].includes(receipt.replyStatus)) {
         // A previous worker may have died after Gmail accepted the send. Leave
         // this receipt unresolved; an operator must reconcile Sent Mail.
@@ -108,12 +119,13 @@ export class GmailInboundProcessor {
         }
         if (!sent?.success) throw new Error('Gmail send did not confirm success');
         await this.db.gmailInboundMessage.update({ where, data: { replyStatus: 'sent', outboundMessageId: sent.messageId, lastError: null } });
+        receipt.replyStatus = 'sent';
       }
     }
     await assertOwned();
     await this.db.$transaction(async tx => {
       await tx.gmailInboundMessage.update({ where, data: { status: 'processed', lastError: null } });
-      if (automation.messageId) await tx.message.update({ where: { id: automation.messageId }, data: { deliveryStatus: 'sent' } });
+      if (automation.messageId && receipt.replyStatus === 'sent') await tx.message.update({ where: { id: automation.messageId }, data: { deliveryStatus: 'sent' } });
       await tx.activityItem.upsert({ where: { id: `act-gmail-${id}` }, update: {}, create: {
         id: `act-gmail-${id}`, hotelId, at: time, kind: 'conversation', text: `New guest email: ${message.subject}`, meta: 'Gmail',
       } });

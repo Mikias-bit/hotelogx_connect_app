@@ -1,3 +1,4 @@
+import { housekeepingContext, housekeepingDetailsQuestion } from '../modules/conversations/deliveryStayCheck.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { housekeepingDelivery, housekeepingRoomQuestion, resumeHousekeepingRoom, resolveHousekeepingFollowUp, roomReply } from '../modules/conversations/housekeepingIntent.js';
@@ -75,4 +76,17 @@ test('follow-up retrieval is restricted to the authenticated hotel, conversation
   } } };
   assert.equal(await resolveHousekeepingFollowUp(db, { hotelId: 'h', conversationId: 'c', channel: 'whatsapp', messageText: '307' }), 'Room 307. Extra towels please');
   assert.equal(await resolveHousekeepingFollowUp({}, { messageText: 'Hello' }), 'Hello');
+});
+
+test('housekeeping identity replies resume the same request on email and WhatsApp', async () => {
+  for (const channel of ['email', 'whatsapp']) {
+    const createdAt = new Date().toISOString();
+    const db = { message: { findMany: async ({ where }) => {
+      assert.equal(where.channel, channel); assert.equal(where.conversation.guest.hotelId, 'h');
+      return [{ author: 'ai', body: housekeepingDetailsQuestion, createdAt, deliveryStatus: 'sent' }, { author: 'guest', body: 'Do not clean my room tomorrow', createdAt }];
+    } } };
+    const context = { hotelId: 'h', conversationId: 'c', channel, messageText: 'Room 203, Jane Doe' };
+    assert.deepEqual(await housekeepingContext(db, context), { request: 'Do not clean my room tomorrow', room: '203', name: 'Jane Doe' });
+    assert.equal(await housekeepingContext(db, { ...context, messageText: 'I need an extra blanket' }), null);
+  }
 });

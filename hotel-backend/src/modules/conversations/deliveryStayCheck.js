@@ -1,3 +1,4 @@
+import { classifyGuestIntent } from './guestIntent.js';
 import { housekeepingDelivery } from './housekeepingIntent.js';
 import { MewsClient } from '../pms/mewsClient.js';
 import { decryptToken } from '../../utils/tokenCrypto.js';
@@ -5,6 +6,13 @@ import { decryptToken } from '../../utils/tokenCrypto.js';
 export const deliveryDetailsQuestion = 'For this delivery, please tell me your room number and the full name on the reservation.';
 export const deliveryUnavailable = 'I cannot verify your room right now. Please contact Front Office so they can check and arrange your delivery.';
 export const deliveryNoMatch = 'I could not confirm those details for this delivery. Please contact Front Office so they can check and arrange it.';
+export const housekeepingDetailsQuestion = 'For this housekeeping request, please tell me your room number and the full name on the reservation.';
+export const housekeepingServiceRequest = text => { const plan = classifyGuestIntent(text); return !plan.needs_clarification && plan.intents.some(i => i.parent === 'hk.cleaning'); };
+export function housekeepingContext(db, context) {
+  const plan = classifyGuestIntent(context.messageText);
+  if (!housekeepingServiceRequest(context.messageText) && plan.intent !== 'conversation.unknown') return null;
+  return deliveryContext(db, context, Date.now(), { isRequest: housekeepingServiceRequest, questionText: housekeepingDetailsQuestion });
+}
 const cleanName = name => String(name || '').normalize('NFKC').toLocaleLowerCase().replace(/[’]/g, "'").replace(/\s+/g, ' ').trim();
 export const basicDelivery = text => !!housekeepingDelivery(text) && !/\b(key|access|unlock|charge|payment|card|bill|folio|cancel|change|booking details|reservation details)\b/i.test(text);
 
@@ -18,6 +26,7 @@ export function deliveryDetails(text, answer = false) {
   let name = explicit?.[1];
   if (!name && answer) name = roomMatch ? text.replace(roomMatch[0], '') : text;
   name = name?.replace(/\broom(?:\s+number)?\s*(?:is\s*)?#?\s*\d{1,5}[a-z]?\b/ig, '').replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '');
+  name = name?.replace(/\s+/g, ' ').trim();
   if (!name || name.length > 120 || !/^[\p{L}\p{M} '\u2019-]+$/u.test(name) || name.trim().split(/\s+/).length < 2) name = undefined;
   return { room, name };
 }

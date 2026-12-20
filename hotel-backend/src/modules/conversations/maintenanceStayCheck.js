@@ -1,5 +1,5 @@
 import { classifyGuestIntent } from './guestIntent.js';
-import { deliveryContext, matchDeliveryStay } from './deliveryStayCheck.js';
+import { deliveryContext, matchDeliveryStay, housekeepingServiceRequest } from './deliveryStayCheck.js';
 import { housekeepingDelivery } from './housekeepingIntent.js';
 
 export const MAINTENANCE_PATTERNS = [
@@ -19,7 +19,7 @@ export function isMaintenanceRequest(text) {
 }
 export function maintenanceContext(db, context, now = Date.now()) {
   // A new item request must not be consumed as the name answer to an old repair prompt.
-  if (housekeepingDelivery(context.messageText) && !isMaintenanceRequest(context.messageText)) return null;
+  if ((housekeepingDelivery(context.messageText) || housekeepingServiceRequest(context.messageText)) && !isMaintenanceRequest(context.messageText)) return null;
   return deliveryContext(db, context, now, { isRequest: isMaintenanceRequest, questionText: maintenanceQuestion });
 }
 

@@ -75,12 +75,12 @@ function classifyPart(text) {
   const t = normalizeGuestText(text);
   if (/^(?:(?:start|cancel) verification|verify(?:\s+\d{6})?)\s*[.!]?$/i.test(t)) return one('stay.management', 'stay.verification', text);
   // Follow-up and negation precede item matching so they cannot create a duplicate delivery.
+  if (/\b(?:do not|don't|no)\s+(?:clean|cleaning)\b|\b(?:don't|do not) need (?:any )?cleaning\b|\bskip\b.*\bcleaning\b|\bdo not disturb\b|\bdnd\b/.test(t) && !/\bcancel\b/.test(t)) return one('hk.cleaning', 'hk.no_cleaning', text, { ...extractRequestEntities(t), label: 'Do not clean room', cleaning_instruction: 'skip' });
   if (/\b(where (?:is|are)|status|when.*(?:arrive|coming)|how long)\b.*\b(request|asked|ordered|blanket|towel|pillow|delivery|repair)\b/.test(t)) return one('task.follow_up', 'task.status', text, extractRequestEntities(t));
   if (/\b(make (?:it|that)|change (?:it|that) to|instead)\b/.test(t)) return one('task.follow_up', 'task.modify', text, extractRequestEntities(t));
   if (/\b(cancel|no longer need|don't need|do not need)\b/.test(t) && /\b(request|towel|blanket|pillow|delivery|cleaning)\b/.test(t)) return one('task.follow_up', 'task.cancel', text);
   if (/\b(still (?:not|broken)|not fixed|not resolved|same problem|nobody.*(?:fixed|helped)|hasn't arrived|haven't arrived)\b/.test(t)) return one('task.follow_up', 'task.not_completed', text);
   if (/\b(?:towels?|blankets?|pillows?|delivery)\b.*\b(arrived|received|delivered)\b|\b(?:problem|issue) (?:is )?(?:fixed|resolved)\b/.test(t)) return one('task.follow_up', 'task.completed', text);
-  if (/\b(?:do not|don't|no)\s+(?:clean|cleaning)|\bskip.*cleaning\b/.test(t)) return one('hk.special_arrangement', 'hk.no_cleaning', text);
   if (/\b(extra|additional|rollaway|sofa|spare)\s*[ -]?beds?\b/.test(t)) return one('hk.special_arrangement', 'hk.extra_bed', text, {}, 'reservation_workflow');
   if (/\b(waiting.*(?:hour|long)|staff.*rude|not cleaned properly|wasn't cleaned|dirty room|room.*dirty|room next door.*noisy|refund|speak.*manager)\b/.test(t)) return one('complaint.service', 'complaint.service', text);
 
@@ -168,11 +168,12 @@ export function classifyGuestIntent(messageText, { history = [], guestContext } 
   const executable = distinct.every(i => ['create_housekeeping_task', 'create_maintenance_task'].includes(i.action));
   const unclearTime = distinct.find(i => i.entities.requested_time_text && !i.entities.requested_time);
   const invalidQuantity = distinct.some(i => i.entities.quantity_explicit && (i.entities.quantity < 1 || i.entities.quantity > 9));
-  const ambiguous = invalidQuantity || conflictingQuantities || !!unclearTime || distinct.some(i => i.intent === 'conversation.unknown') || distinct.length > 5 || (distinct.length > 1 && !executable);
+  const unclearCleaningDate = distinct.some(i => i.intent === 'hk.no_cleaning' && /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|until|every|rest of|during)\b/.test(normalizeGuestText(i.text)));
+  const ambiguous = unclearCleaningDate || invalidQuantity || conflictingQuantities || !!unclearTime || distinct.some(i => i.intent === 'conversation.unknown') || distinct.length > 5 || (distinct.length > 1 && !executable);
   return { version: guestIntentRegistry.version, intent: distinct.length > 1 ? 'conversation.multiple_intents' : distinct[0].intent,
     intents: distinct, action: ambiguous ? 'clarify' : distinct.length > 1 ? 'create_multiple_tasks' : distinct[0].action,
     needs_clarification: ambiguous, guest_context: guestContext?.verified === true ? { verified: true, room: guestContext.room || null } : { verified: false, room: null },
-    clarification: invalidQuantity ? 'Please confirm how many items you need. Front Office can help with bulk requests.' : unclearTime ? `For your request ${unclearTime.entities.requested_time_text}, could you specify the time with AM or PM?` : conflictingQuantities ? 'How many of that item do you need in total?' : distinct.length > 1 ? 'I see more than one request. Could you confirm the items or problems you want help with?' : distinct[0].clarification };
+    clarification: unclearCleaningDate ? 'Which date should Housekeeping skip cleaning? Please say today, tomorrow, or a date in YYYY-MM-DD format.' : invalidQuantity ? 'Please confirm how many items you need. Front Office can help with bulk requests.' : unclearTime ? `For your request ${unclearTime.entities.requested_time_text}, could you specify the time with AM or PM?` : conflictingQuantities ? 'How many of that item do you need in total?' : distinct.length > 1 ? 'I see more than one request. Could you confirm the items or problems you want help with?' : distinct[0].clarification };
 }
 
 export const isOperationalIntent = plan => !plan.needs_clarification && plan.intents.every(i => ['create_housekeeping_task', 'create_maintenance_task'].includes(i.action));

@@ -110,6 +110,10 @@
         {
           "code": "hk.spill_cleanup",
           "example": "I spilled coffee on the carpet."
+        },
+        {
+          "code": "hk.no_cleaning",
+          "example": "Do not clean my room today."
         }
       ]
     },
@@ -126,10 +130,6 @@
       "clarification": "What arrangement do you need?",
       "escalation_policy": "staff",
       "specific_intents": [
-        {
-          "code": "hk.no_cleaning",
-          "example": "Do not clean my room today."
-        },
         {
           "code": "hk.baby_cot",
           "example": "Can you bring a baby bed?"

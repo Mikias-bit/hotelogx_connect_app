@@ -177,6 +177,7 @@ test('persisted automation resumes after rejected send without rerunning AI; unc
     automationResult: { replyText: 'Hello', requiresApproval: false, messageId: 'ai1' }, replyStatus: 'pending', status: 'pending' };
   const db = {
     gmailInboundMessage: { findUnique: async () => ({ ...receipt }), update: async ({ data }) => Object.assign(receipt, data) },
+    conversation: { findUnique: async () => ({ aiStatus: 'ai-handling' }) }, aiConfig: { findUnique: async () => ({ autoReply: true }) }, hotel: { findUnique: async () => ({ aiMode: 'Autonomous' }) },
     message: { update: async () => {} }, activityItem: { upsert: async () => {} }, $transaction: async fn => fn(db),
   };
   let sends = 0, fail = true;

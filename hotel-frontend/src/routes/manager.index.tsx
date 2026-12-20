@@ -36,6 +36,9 @@ export const Route = createFileRoute("/manager/")({
 
 function ManagerDashboard() {
   const dashboardGreeting = useDashboardGreeting();
+  const dayPeriod = dashboardGreeting === 'Good morning' ? 'morning'
+    : dashboardGreeting === 'Good afternoon' ? 'afternoon'
+    : dashboardGreeting === 'Good evening' ? 'evening' : null;
   const user = useCurrentUser();
   const operations = useOperations();
   const readiness = useReadiness();
@@ -176,13 +179,13 @@ function ManagerDashboard() {
           .join(", ")}. Review the operational tasks for other outstanding work.`;
 
   return (
-    <AppShell title="Morning operational briefing">
+    <AppShell title={dayPeriod ? `${dayPeriod[0].toUpperCase()}${dayPeriod.slice(1)} operational briefing` : 'Operational briefing'}>
       <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <Eyebrow>{dashboardGreeting}, {user?.name.split(" ")[0]}</Eyebrow>
             <h1 className="mt-1.5 font-display text-[27px] leading-tight font-medium text-ink sm:text-[31px]">
-              Here is your hotel this morning.
+              Here is your hotel {dayPeriod ? `this ${dayPeriod}` : 'today'}.
             </h1>
             <p className="mt-1.5 max-w-2xl text-[13.5px] text-ink-3">
               Review current conversations, operational tasks and staff follow-ups below.

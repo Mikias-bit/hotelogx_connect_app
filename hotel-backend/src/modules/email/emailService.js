@@ -1,3 +1,5 @@
+import { processInboundGuest, reopenGuestConversation } from '../conversations/inboundGuestWorkflow.js';
+import { guestMessageText } from '../conversations/guestMessageText.js';
 import tls from 'node:tls';
 import net from 'node:net';
 import { prisma } from '../../config/database.js';
@@ -117,8 +119,8 @@ export const emailService = {
     const rawFrom = payload.from || payload.sender || payload.From || payload.fromEmail || '';
     const rawTo = payload.to || payload.recipient || payload.To || payload.toEmail || '';
     const subject = payload.subject || payload.Subject || 'Guest Inquiry';
-    const textBody = payload.text || payload.body || payload.html || payload.message || payload.bodyText || '';
-    const hotelId = payload.hotelId || 'hotel-mercier';
+    const textBody = guestMessageText(payload.text || payload.body || payload.html || payload.message || payload.bodyText || '', 'email');
+    const hotelId = payload.hotelId;
 
     // Parse sender name & email: e.g. "Lucas Moreau <lucas@example.com>" or "lucas@example.com"
     let fromEmail = rawFrom;
@@ -152,7 +154,7 @@ export const emailService = {
     const timeStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
     // 1. Reuse extractRoomNumber to dynamically extract room from email subject / body
-    const { extractRoomNumber, processGuestMessageAI } = await import('../conversations/aiService.js');
+    const { extractRoomNumber, processGuestMessageAI, answerGuestInformation } = await import('../conversations/aiService.js');
     const detectedRoom = extractRoomNumber(`${subject} ${textBody}`);
 
     // 2. Locate or create guest deterministically by email scoped to tenant hotel
@@ -278,7 +280,6 @@ export const emailService = {
           stage: convStage,
           unread: { increment: 1 },
           lastAt: timeStr,
-          aiStatus: 'ai-handling',
         },
       });
     }
@@ -309,12 +310,18 @@ export const emailService = {
     // 6. Trigger Universal Hotel AI Knowledge & Action Engine
     let aiResult = null;
     try {
-      aiResult = await processGuestMessageAI({
-        messageText: textBody,
-        conversationId: conversation.id,
-        hotelId: targetHotelId,
-        channel: 'email',
-      });
+      conversation = await reopenGuestConversation(prisma, targetHotelId, conversation);
+      const config = await prisma.aiConfig.findUnique({ where: { hotelId: targetHotelId } });
+      const outcome = await processInboundGuest({ db: prisma, hotelId: targetHotelId, conversation, messageText: textBody,
+        channel: 'email', messageId: msgId, sender: fromEmail, hotel, config, automate: processGuestMessageAI,
+        answerInformation: answerGuestInformation, acknowledgmentId: `m-email-ack-${msgId}`, at: timeStr });
+      aiResult = outcome.result || { aiStatus: conversation.aiStatus, requiresApproval: !outcome.replyText };
+      if (outcome.replyText) {
+        await this.sendGuestEmail({ hotelId: targetHotelId, conversationId: conversation.id, toEmail: fromEmail, subject,
+          text: outcome.replyText, author: 'ai', recordMessage: false });
+        if (outcome.messageId) await prisma.message.update({ where: { id: outcome.messageId }, data: { deliveryStatus: 'sent' } });
+      }
+
     } catch (aiErr) {
       console.warn('[AI Processing Error]:', aiErr.message);
     }
@@ -331,8 +338,8 @@ export const emailService = {
     }
 
     const isEscalated = Boolean(aiResult?.escalation || aiResult?.aiStatus === 'escalated');
-    const requiresApproval = Boolean(aiResult?.requiresApproval);
-    const convAiStatus = isEscalated ? 'escalated' : (requiresApproval ? 'human-takeover' : 'ai-handling');
+    const requiresApproval = !aiResult || Boolean(aiResult.requiresApproval);
+    const convAiStatus = aiResult?.aiStatus || conversation.aiStatus;
     const upsellIdeas = aiResult?.upsellIdeas || [];
 
     // Update conversation with dynamic AI reply and metadata

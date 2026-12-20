@@ -56,7 +56,7 @@ test('entities preserve quantities and requested times without treating room num
 test('follow-up, complaints, mixed requests and hazards cannot become duplicate orders or upsells', () => {
   for (const [text, action] of [
     ['Where is the blanket I requested?', 'task_workflow'], ['Make it three instead', 'task_workflow'],
-    ['Cancel my towel request', 'task_workflow'], ["Don't clean my room today", 'staff_review'],
+    ['Cancel my towel request', 'task_workflow'], ["Don't clean my room today", 'create_housekeeping_task'],
     ['I have been waiting an hour for towels', 'staff_review'], ['Can I have an extra bed?', 'reservation_workflow'],
     ['I need towels and the AC is broken', 'create_multiple_tasks'],
     ['I need towels and champagne', 'clarify'], ['There is smoke and I need towels', 'emergency_escalation'],
@@ -198,5 +198,30 @@ test('the real request flow checks service policy before making a housekeeping t
       assert.match(result.replyText, /recorded/);
     } else { assert.equal(result.aiStatus, 'escalated'); assert.match(result.replyText, /confirm/); }
     assert.equal(result.message.knowledgeReferences[0].name, 'Duvet service');
+  }
+});
+
+test('email and WhatsApp verify and route every ordinary room-service task identically', async t => {
+  mockStay(t);
+  for (const channel of ['email', 'whatsapp']) for (const messageText of ['Do not clean my room tomorrow', "Please I don't need cleaning tomorrow morning DND", 'Please clean my room tomorrow', 'I need two towels', 'I need an extra blanket', 'The AC is broken', 'I need towels and the AC is broken']) {
+    const f = fixture();
+    const result = await processGuestMessageAI({ database: f.db, hotelId: 'h', conversationId: 'c', channel, messageText, deferEmailDelivery: true });
+    assert.equal(result.aiStatus, 'ai-handling', `${channel}: ${messageText}`);
+    assert.equal(result.requiresApproval, false); assert(f.tasks.every(task => task.room === '203'));
+    assert.equal(result.message.channel, channel);
+    if (/DND|Do not clean/.test(messageText)) {
+      assert.equal(f.tasks.length, 1); assert.equal(f.tasks[0].department, 'Housekeeping');
+      assert.equal(f.tasks[0].intentCode, 'hk.no_cleaning'); assert.equal(f.tasks[0].intentEntities.cleaning_instruction, 'skip');
+      assert.equal(f.tasks[0].intentEntities.requested_date, 'tomorrow'); assert.match(f.tasks[0].title, /Do not clean room on \d{4}-\d{2}-\d{2}/);
+      assert.match(result.replyText, /not to clean room 203/); assert.doesNotMatch(result.replyText, /Front Office|full name/);
+    }
+  }
+});
+
+test('unverified guests on both channels supply room and reservation name before room work is created', async () => {
+  for (const channel of ['email', 'whatsapp']) for (const messageText of ['Do not clean my room tomorrow', 'Please clean my room', 'I need towels', 'The AC is broken']) {
+    const f = fixture(); f.db.pmsConversationBinding.findFirst = async () => null;
+    const result = await processGuestMessageAI({ database: f.db, hotelId: 'h', conversationId: 'c', channel, messageText, deferEmailDelivery: true });
+    assert.equal(f.tasks.length, 0); assert.match(result.replyText, /room number and the full name/); assert.equal(result.aiStatus, 'ai-handling');
   }
 });

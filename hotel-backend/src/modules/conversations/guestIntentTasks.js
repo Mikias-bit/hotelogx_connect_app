@@ -15,21 +15,29 @@ export async function createIntentTasks(db, { hotelId, conversationId, messageTe
     if (delivery && intent.entities.service_config?.department === 'Front Office') route = { department: 'Front Office' };
     const offDuty = maintenance && !route.frontOfficeAssist && !departmentAvailable('Maintenance', settings, timezone);
     const entities = { ...intent.entities, knowledge_sources: knowledgeSources, requested_timezone: timezone || 'Europe/Brussels' };
+    if (intent.intent === 'hk.no_cleaning') {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'Europe/Brussels', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      const get = type => parts.find(p => p.type === type).value;
+      const day = new Date(`${get('year')}-${get('month')}-${get('day')}T12:00:00Z`);
+      if (entities.requested_date === 'tomorrow') day.setUTCDate(day.getUTCDate() + 1);
+      entities.service_date = /^\d{4}-\d{2}-\d{2}$/.test(entities.requested_date || '') ? entities.requested_date : day.toISOString().slice(0, 10);
+    }
     const priority = route.priority || (intent.parent === 'hk.cleaning' ? 'High' : 'Normal');
     const due = new Date(Date.now() + (maintenance ? 20 : priority === 'High' ? 15 : 25) * 60000);
     const detail = [`Guest request via ${channel}: "${messageText.trim()}"`, evidence,
       entities.item ? `Item: ${entities.item}. Requested quantity: ${entities.quantity}.` : '',
       entities.requested_time_text || entities.requested_date ? `Requested timing: ${[entities.requested_date, entities.requested_time_text].filter(Boolean).join(' ')} (not a confirmed delivery time).` : '',
       knowledgeSources.length ? `Hotel knowledge references: ${knowledgeSources.map(s => `${s.name} [${s.id}]`).join('; ')}` : '',
+      entities.cleaning_instruction === 'skip' ? `Do not clean this room on ${entities.service_date}${entities.requested_date ? ` (${entities.requested_date})` : ''}. Record the guest preference; do not mark a cleaning visit as performed.` : '',
       route.guidance, offDuty ? 'Maintenance is off duty. Front Office must review and coordinate assistance; repair remains with Maintenance.' : ''].filter(Boolean).join('\n');
     return { intent, offDuty, route, data: {
       id: `t-${randomUUID()}`, hotelId, conversationId, room, guest: guestName, department: route.department,
       frontOfficeAssist: !!route.frontOfficeAssist, technicalCategory: maintenance ? route.category : delivery ? 'guest_delivery' : undefined,
       intentCode: intent.intent, intentEntities: entities,
-      title: `${maintenance ? 'Inspect ' : ''}${entities.label || entities.item || 'Guest request'} — Room ${room}`,
+      title: `${maintenance ? 'Inspect ' : ''}${entities.label || entities.item || 'Guest request'}${entities.service_date ? ` on ${entities.service_date}` : ''} — Room ${room}`,
       detail, priority, status: 'New', createdAt: new Date().toISOString(),
-      due: offDuty || entities.requested_time_text || entities.requested_date ? undefined : `${String(due.getHours()).padStart(2, '0')}:${String(due.getMinutes()).padStart(2, '0')}`,
-      source: maintenance ? 'AI Detection' : channel === 'whatsapp' ? 'WhatsApp' : 'Guest Chat',
+      due: offDuty || entities.service_date || entities.requested_time_text || entities.requested_date ? undefined : `${String(due.getHours()).padStart(2, '0')}:${String(due.getMinutes()).padStart(2, '0')}`,
+      source: maintenance ? 'AI Detection' : channel === 'whatsapp' ? 'Guest WhatsApp' : channel === 'email' ? 'Guest Email' : 'Guest Chat',
       trail: { create: [{ at: new Date().toISOString(), text: `Guest intent ${intent.intent}: task created for ${route.department}${route.frontOfficeAssist ? '; Front Office can assist after hours' : ''}`, via: 'ai' }] },
     } };
   });

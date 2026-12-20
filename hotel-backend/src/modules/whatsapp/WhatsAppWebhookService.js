@@ -1,5 +1,4 @@
-import { escalationAcknowledgment } from '../conversations/housekeepingIntent.js';
-import { captureReservationRequests } from '../pms/reservationRequests.js';
+import { processInboundGuest, reopenGuestConversation } from '../conversations/inboundGuestWorkflow.js';
 import { acceptCoexistence } from './WhatsAppCoexistenceService.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { verifiedConnection } from './MetaClient.js';
@@ -83,42 +82,19 @@ export class WhatsAppWebhookService {
       // Reopen only for a newly persisted inbound message; never override an
       // active staff takeover/escalation or replay a previously handled receipt.
       if (conversation.aiStatus === 'resolved' && receipt.status === 'pending') {
-        const reopened = await this.db.conversation.updateMany({
-          where: { id: convId, guest: { hotelId }, aiStatus: 'resolved' },
-          data: { aiStatus: 'ai-handling', escalation: null },
-        });
-        conversation = reopened.count === 1
-          ? { ...conversation, aiStatus: 'ai-handling', escalation: null }
-          : await this.db.conversation.findUnique({ where: { id: convId } });
+        conversation = await reopenGuestConversation(this.db, hotelId, { ...conversation, id: convId });
       }
     }
     if (receipt.status === 'pending') {
       const hotel = await this.db.hotel.findUnique({ where: { id: hotelId } });
       const aiConfig = await this.db.aiConfig.findUnique({ where: { hotelId } });
-      const canAutomate = integration.targetType !== 'internal' && conversation.aiStatus === 'ai-handling' && hotel?.aiMode === 'Autonomous' && aiConfig?.autoReply !== false && message.type === 'text';
-      let result = integration.targetType !== 'internal' && message.type === 'text' ? await captureReservationRequests(this.db, { hotelId, conversationId: convId, messageText: text, messageId: inboundId }) : null;
-      if (canAutomate && !result) {
-        // A retry after an interrupted AI call must not run side effects a second time.
-        await this.db.whatsAppReceipt.update({ where: { id }, data: { status: 'processing' } });
-        result = await this.automate({ messageText: text, conversationId: convId, hotelId, channel: 'whatsapp', deferEmailDelivery: true });
-      }
+      const outcome = await processInboundGuest({ db: this.db, hotelId, conversation: { ...conversation, id: convId, guest }, messageText: text,
+        channel: 'whatsapp', messageId: inboundId, hotel, config: aiConfig, suppress: integration.targetType === 'internal' || message.type !== 'text',
+        automate: this.automate, answerInformation: this.answerInformation, acknowledgmentId: `m-wa-ack-${message.id}`, at,
+        beforeAutomate: () => this.db.whatsAppReceipt.update({ where: { id }, data: { status: 'processing' } }) });
+      const { result, replyText: reply, messageId: replyMessageId } = outcome;
       await assertOwned();
       if (result?.tasks?.length || result?.task) for (const event of ['reports:updated', 'maintenance:updated', 'handoffs:updated']) this.broadcast(hotelId, event, { refresh: true });
-      let reply = result?.replyText && !result.requiresApproval && !result.escalation ? result.replyText : null;
-      let replyMessageId = result?.message?.id || null;
-      // Acknowledge receipt without running tools or resolving the staff handoff.
-      if (!reply && hotel?.aiMode === 'Autonomous' && aiConfig?.autoReply !== false
-        && message.type === 'text' && ['ai-handling', 'escalated'].includes(conversation.aiStatus)
-        && (result?.aiStatus || conversation.aiStatus) === 'escalated') {
-        // This callback is read-only: it must not invoke the task/PMS agent.
-        let informationSources = [];
-        reply = !result && this.answerInformation
-          ? await this.answerInformation({ hotelId, conversationId: convId, messageText: text, guest, onSources: sources => { informationSources = sources; } }).catch(() => null)
-          : null;
-        reply ||= escalationAcknowledgment(text);
-        replyMessageId = `m-wa-ack-${message.id}`;
-        await this.db.message.upsert({ where: { id: replyMessageId }, create: { id: replyMessageId, conversationId: convId, author: 'ai', channel: 'whatsapp', body: reply, knowledge: JSON.stringify(informationSources.map(s => s.name)), knowledgeReferences: informationSources, at, deliveryStatus: 'pending' }, update: {} });
-      }
       receipt = await this.db.whatsAppReceipt.update({ where: { id }, data: { status: reply ? 'ready' : 'done', replyText: reply, replyMessageId } });
       await this.db.conversation.update({ where: { id: convId }, data: { ...(result?.replyText ? { suggestedReply: result.replyText } : {}), ...(result?.escalation ? { escalation: JSON.stringify(result.escalation) } : {}), ...(result?.aiStatus ? { aiStatus: result.aiStatus } : {}) } });
     } else if (receipt.status === 'processing') {
