@@ -1,6 +1,4 @@
-import { UpsellAutomation } from '@/components/UpsellAutomation';
 import { useEffect, useState } from 'react';
-import { PmsUpsells } from '@/components/PmsUpsells';
 import { createFileRoute } from '@tanstack/react-router';
 import { CheckCircle2, Percent, Send, TrendingUp } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
@@ -49,10 +47,8 @@ function ManagerUpsells() {
   const weekCurrencies = Object.keys(summary?.week.totals || {});
   const timestamp = (date: string) => new Date(date).toLocaleString(undefined, { timeZone: summary?.timezone || 'UTC' });
 
-  return <AppShell title="Catalogue offers and reservation extras">
+  return <AppShell title="Upsell offers and performance">
     <div className="space-y-5">
-      <UpsellAutomation />
-      <PmsUpsells />
       <div>
         <Eyebrow>Upsells</Eyebrow>
         <h1 className="mt-1.5 font-display text-[26px] leading-tight font-medium text-ink">Offers sent to guests</h1>

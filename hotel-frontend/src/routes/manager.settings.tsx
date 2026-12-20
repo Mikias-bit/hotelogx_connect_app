@@ -6,6 +6,8 @@ import { ManualMailboxForm } from '@/components/ManualMailboxForm';
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { BookingSettings } from '@/components/PmsBookings';
+import { UpsellAutomation } from '@/components/UpsellAutomation';
+import { PmsUpsells } from '@/components/PmsUpsells';
 import {
   ArrowUpRight,
   BookOpen,
@@ -26,6 +28,7 @@ import {
   Shield,
   Sparkles,
   Trash2,
+  TrendingUp,
   UserPlus,
   Users,
   Wand2,
@@ -73,6 +76,7 @@ const tabs = [
   { key: "Knowledge Base", icon: BookOpen },
   { key: "Connections", icon: Link2 },
   { key: "AI Behaviour", icon: Sparkles },
+  { key: "Upsell settings", icon: TrendingUp },
   { key: "Subscription & Billing", icon: CreditCard },
 ] as const;
 type Tab = (typeof tabs)[number]["key"];
@@ -120,6 +124,12 @@ function ManagerSettings() {
         {tab === "Knowledge Base" && <KnowledgePanel />}
         {tab === "Connections" && <IntegrationsPanel />}
         {tab === "AI Behaviour" && <AiPanel />}
+        {tab === "Upsell settings" && (
+          <div className="space-y-5">
+            <UpsellAutomation />
+            <PmsUpsells />
+          </div>
+        )}
         {tab === "Subscription & Billing" && <BillingPanel />}
       </div>
     </AppShell>
