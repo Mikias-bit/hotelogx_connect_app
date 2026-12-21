@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ClipboardList, MessageCircle } from "lucide-react";
+import { ClipboardList } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TaskComposer } from "@/components/TaskComposer";
 import { TaskRow } from "@/components/TaskRow";
-import { Button, Card, Empty, Eyebrow, SectionTitle, StatCard } from "@/components/ui";
-import { assignTask, selectors, useApp } from "@/lib/store";
+import { Button, Card, Empty, Eyebrow, StatCard } from "@/components/ui";
+import { useApp } from "@/lib/store";
 
 export const Route = createFileRoute("/housekeeping/tasks")({
   component: HousekeepingTasks,
@@ -13,7 +13,6 @@ export const Route = createFileRoute("/housekeeping/tasks")({
 
 function HousekeepingTasks() {
   const tasks = useApp((s) => s.tasks.filter((t) => (t.department === "Housekeeping" || t.source === "Upsell preparation") && t.source !== "Daily report"));
-  const teamCleaners = useApp(selectors.housekeepingTeam);
   const [composer, setComposer] = useState(false);
   const open = tasks.filter((t) => t.status !== "Completed");
   const unassigned = open.filter((t) => !t.assignee && t.department === "Housekeeping");
@@ -55,28 +54,6 @@ function HousekeepingTasks() {
           )}
         </Card>
 
-        {unassigned.length > 0 && (
-          <section>
-            <SectionTitle title="Send to a phone" hint="Assigning delivers an interactive WhatsApp card" />
-            <div className="space-y-3">
-              {unassigned.map((t) => (
-                <Card key={t.id} className="p-4">
-                  <p className="text-[13.5px] font-medium text-ink">
-                    {t.title}
-                    {t.room && <span className="tnum ml-2 font-mono text-[12px] text-ink-4">{t.room}</span>}
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {teamCleaners.map((c) => (
-                      <Button key={c} size="sm" variant="outline" icon={MessageCircle} onClick={() => assignTask(t.id, c)}>
-                        {c.split(" ")[0]}
-                      </Button>
-                    ))}
-                  </div>
-                </Card>
-              ))}
-            </div>
-          </section>
-        )}
       </div>
 
       <TaskComposer open={composer} onClose={() => setComposer(false)} source="Housekeeping" defaults={{ department: "Housekeeping" }} />

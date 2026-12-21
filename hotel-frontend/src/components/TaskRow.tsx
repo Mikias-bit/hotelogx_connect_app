@@ -1,5 +1,6 @@
 import { dateLabel } from '@/lib/timeline';
 import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { transferTechnicalTask } from '@/lib/store';
 import { useApp } from '@/lib/store';
 import { GuestHandoffWork } from './GuestHandoffs';
@@ -37,7 +38,7 @@ const sourceIcon: Record<string, React.ComponentType<{ className?: string }>> = 
   pms: Server,
 };
 
-export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp = false }: { task: Task; onOpen?: (task: Task) => void; showDepartment?: boolean; showGuestFollowUp?: boolean }) {
+export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp = false, managing = false }: { task: Task; onOpen?: (task: Task) => void; showDepartment?: boolean; showGuestFollowUp?: boolean; managing?: boolean }) {
   const user = useCurrentUser();
   const [transferOpen, setTransferOpen] = useState(false);
   const [findings, setFindings] = useState('');
@@ -56,6 +57,7 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
   const canUpdate = !(task.upsellOfferId && (!task.room || (user?.role === "housekeeping" && task.department !== "Housekeeping"))) && (task.department !== "Maintenance" || deskAssisting) && !task.stale && !task.carryReviewRequired && !task.blockers?.length && !task.sourceReviewRequired && !(task.notBefore && +new Date(task.notBefore) > Date.now()) && !(['Daily report', 'Operational change'].includes(task.source) && task.department === 'Housekeeping' && user?.role === 'front-office');
   const SourceIcon = (task?.source ? sourceIcon[task.source] : undefined) ?? DefaultSourceIcon;
   const done = task?.status === "Completed";
+  const housekeepingManage = task.department === 'Housekeeping' && !['Daily report', 'Operational change'].includes(task.source) && ['manager', 'housekeeping'].includes(user?.role || '');
   return (
     <li
       className={cn(
@@ -120,8 +122,11 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
         <Badge tone={statusTone(task.status)} dot>
           {task.executionStatus || task.status}
         </Badge>
-        {!done && canUpdate && (
-          <div className="flex gap-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
+        {!done && housekeepingManage && !managing && (
+          <Link to="/housekeeping/assignments" hash={`request-${task.id}`} className="rounded border border-line px-3 py-1.5 text-sm font-medium">Manage</Link>
+        )}
+        {!done && canUpdate && (!housekeepingManage || managing) && (
+          <div className={cn("flex gap-1.5", !managing && "sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100")}>
             {task.status !== "In Progress" && !deskAssisting && (
               <Button size="sm" variant="quiet" onClick={() => setTaskStatus(task.id, "In Progress")}>
                 Start
