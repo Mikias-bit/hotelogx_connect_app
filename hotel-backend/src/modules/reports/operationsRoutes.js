@@ -24,6 +24,7 @@ export function operationsRouter({ db = prisma, auth = authenticate, service = h
     broadcast(req.user.hotelId, 'reports:updated', { refresh: true }); return task;
   }));
   router.post('/assignments', run(req => service.assign(req.user, req.body)));
+  router.post('/requests/:id/assign', run(req => service.assignRequest(req.user, req.params.id, req.body)));
   router.get('/assignments', run(async req => { manager(req.user); return db.housekeepingAssignment.findMany({ where: { hotelId: req.user.hotelId }, orderBy: { createdAt: 'desc' }, take: 50 }); }));
   const saveWorker = async req => {
     manager(req.user);

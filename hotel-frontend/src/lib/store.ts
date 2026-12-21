@@ -417,6 +417,7 @@ export async function createTask(input: {
   }
   const serverTask = result as any;
   const task: Task = {
+    ...serverTask,
     id: serverTask.id,
     title: serverTask.title,
     detail: serverTask.detail ?? input.detail,

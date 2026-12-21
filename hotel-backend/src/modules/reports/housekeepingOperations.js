@@ -1,4 +1,5 @@
 import { draftBlocker, addBlockerNote, carryNeedsReview, workBlockers } from '../operations/blockers.js';
+import { createHousekeepingRequests } from './housekeepingRequests.js';
 import { guestWorkStatusChanged } from '../operations/guestHandoffs.js';
 import { beginHousekeepingRepair, describeHousekeepingRepair } from './housekeepingRepairs.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -8,7 +9,8 @@ import { saveHousekeepingChange, notifyHousekeepingChange } from './housekeeping
 import { assertCurrentSource, failOperation, hkLabels, syncOperations } from './reportOperations.js';
 
 export function createHousekeepingOperations({ db, send, broadcast = () => {}, env = process.env, now = () => new Date() }) {
-  const publish = hotelId => { for (const event of ['reports:updated', 'maintenance:updated', 'readiness:updated', 'blockers:updated']) broadcast(hotelId, event, { refresh: true }); };
+  const publish = hotelId => { for (const event of ['reports:updated', 'maintenance:updated', 'readiness:updated', 'blockers:updated', 'handoffs:updated']) broadcast(hotelId, event, { refresh: true }); };
+  const requests = createHousekeepingRequests({ db, button, notify, now, publish, preflight: worker => signature(worker, 'preflight') });
   function signature(worker, value) {
     const key = env.PMS_MCP_CONTEXT_KEY;
     if (!key || key.length < 32) throw new Error('Operational action signing is not configured');
@@ -32,6 +34,8 @@ export function createHousekeepingOperations({ db, send, broadcast = () => {}, e
     return rows.length === 1 && (action.ref === planRef(rows[0]) || (action.ref === rows[0].id && !rows[0].planVersion));
   }
   async function packet(worker) {
+    const request = await requests.packet(worker);
+    if (request) return request;
     const snapshot = await readReports(db, { hotelId: worker.hotelId, role: 'housekeeping' });
     const source = snapshot.reports.find(r => r.kind === 'housekeeping');
     const current = source?.status === 'complete' && !source.stale && !source.latestRunFailed;
@@ -55,7 +59,7 @@ export function createHousekeepingOperations({ db, send, broadcast = () => {}, e
     return { text: `${planLocation(task)} ? ${hkLabels[d.task] || d.task}\nPriority: ${planPriority(task)}${d.notBeforeTime ? `\nDo not enter before ${d.notBeforeTime} (hotel time)` : ''}${d.dueTime ? `\nNeeded by ${d.dueTime} (hotel time)` : ''}\n${d.comment || ''}${d.checkoutTime ? `\nExpected checkout: ${d.checkoutTime}` : ''}\nStatus: ${task.status}${accessBlocked ? '\nAccess is restricted. Reply TASKS after the access time.' : ''}`.slice(0, 1000),
       buttons: [...(accessBlocked ? [] : [button(worker, task.assignmentId, planRef(task), task.status === 'In Progress' ? 'done' : 'start', task.status === 'In Progress' ? 'Completed' : 'Start')]), button(worker, task.assignmentId, planRef(task), 'problem', 'Problem')] };
   }
-  async function notify(assignment, worker) {
+  async function notify(assignment, worker, makePacket = () => packet(worker)) {
     if (assignment.deliveryStatus !== 'pending') return assignment;
     const openWindow = worker.lastInboundAt && +worker.lastInboundAt > +now() - 23.5 * 3600000;
     const config = await db.housekeepingConfig.findUnique({ where: { hotelId: worker.hotelId } });
@@ -63,7 +67,7 @@ export function createHousekeepingOperations({ db, send, broadcast = () => {}, e
     const claimed = await db.housekeepingAssignment.updateMany({ where: { id: assignment.id, hotelId: worker.hotelId, deliveryStatus: 'pending' }, data: { deliveryStatus: 'sending' } });
     if (!claimed.count) return db.housekeepingAssignment.findUnique({ where: { id: assignment.id } });
     try {
-      const payload = openWindow ? await packet(worker) : { template: { name: config.templateName, language: { code: config.templateLanguage }, components: [{ type: 'body', parameters: [{ type: 'text', text: worker.name }, { type: 'text', text: String(assignment.taskIds.length) }] }] } };
+      const payload = openWindow ? await makePacket() : { template: { name: config.templateName, language: { code: config.templateLanguage }, components: [{ type: 'body', parameters: [{ type: 'text', text: worker.name }, { type: 'text', text: String(assignment.taskIds.length) }] }] } };
       const response = await send({ hotelId: worker.hotelId, targetType: 'internal', to: worker.phone, assignmentDepartment: 'housekeeping', ...payload });
       await db.housekeepingAssignment.updateMany({ where: { id: assignment.id, deliveryStatus: 'sending' }, data: { deliveryStatus: response.success ? (openWindow ? 'submitted' : 'template_submitted') : response.uncertain ? 'uncertain' : 'failed', messageId: response.messageId || null, lastError: response.success ? null : 'WhatsApp delivery not confirmed. Check the connection and provider before retrying.' } });
       return db.housekeepingAssignment.findUnique({ where: { id: assignment.id } });
@@ -120,7 +124,9 @@ export function createHousekeepingOperations({ db, send, broadcast = () => {}, e
       const actionId = message.interactive?.button_reply?.id || message.button?.payload;
       const action = parse(worker, actionId);
       if (actionId && !action) response = { text: 'This action is expired or invalid. Reply TASKS for current assignments.' };
-      else if (action) {
+      else if (action && await requests.act(worker, action)) {
+        response = await packet(worker);
+      } else if (action) {
         const rows = await db.reportTask.findMany({ where: { hotelId: worker.hotelId, active: true, assignedWorkerId: worker.id, assignmentId: action.assignmentId, ...(action.taskId !== 'all' ? { id: action.taskId } : action.action === 'accept' ? { status: 'Assigned' } : {}) } });
         if (!rows.length || !validRef(action, rows)) response = { text: 'This assignment has changed. Reply TASKS for your current work.' };
         else if (action.action === 'problem') {
@@ -200,5 +206,5 @@ export function createHousekeepingOperations({ db, send, broadcast = () => {}, e
     });
     publish(user.hotelId); return issue;
   }
-  return { assign, change, reportRepair, handle, button, parse, packet };
+  return { assign, assignRequest: requests.assign, change, reportRepair, handle, button, parse, packet };
 }

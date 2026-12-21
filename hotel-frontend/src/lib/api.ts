@@ -7,7 +7,7 @@ import type { MessagingData, MessagingConfig, MessagingInvite, MessagingReservat
 import type { GuestHandoff } from './useGuestHandoffs';
 import type { OperationalBlocker } from '@/components/OperationalBlockers';
 import type { ReadyRoom } from './useReadiness';
-import type { MaintenanceData, MaintenanceWorker, LostFoundInput, LostFoundItem, LostFoundList } from "./types";
+import type { Task, MaintenanceData, MaintenanceWorker, LostFoundInput, LostFoundItem, LostFoundList } from "./types";
 
 const isLocalBrowser = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 export const API_BASE_URL = isLocalBrowser
@@ -319,6 +319,7 @@ export const api = {
   changeHousekeepingPlan: (id: string | undefined, data: unknown) => request<{ deliveryStatus: string; lastError?: string }>(`/operations/housekeeping/changes${id ? '/' + encodeURIComponent(id) : ''}`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(data) }),
   updateOperation: (id: string, data: any) => request<any>(`/operations/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
   assignOperations: (data: any) => request<any>('/operations/assignments', { method: 'POST', body: JSON.stringify(data) }),
+  assignHousekeepingRequest: (id: string, data: { workerId: string; version: number; requestKey: string }) => request<{ task: Task; assignment: { deliveryStatus: string; lastError?: string } }>(`/operations/requests/${encodeURIComponent(id)}/assign`, { method: 'POST', body: JSON.stringify(data) }),
   getOperationalAssignments: () => request<any[]>('/operations/assignments'),
   saveHousekeepingWorker: (id: string | undefined, data: any) => request<any>(`/operations/workers${id ? '/' + encodeURIComponent(id) : ''}`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(data) }),
   getHousekeepingConfig: () => request<any>('/operations/config'),
