@@ -385,6 +385,8 @@ export const api = {
     }),
   // Users & Staff
   getUsers: () => request<any[]>('/users'),
+  updateStaffContact: (id: string, data: { title: string; phone: string; whatsapp: boolean }) =>
+    request<{ id: string; title: string; phone: string; whatsapp: boolean }>(`/users/${encodeURIComponent(id)}/contact`, { method: 'PUT', body: JSON.stringify(data) }),
   inviteUser: (data: { email: string; role: string; name?: string; title?: string; phone?: string; whatsapp?: boolean }) =>
     invitationRequest<any>('/users/invite', data),
   updateUserRole: (id: string, role: string) =>

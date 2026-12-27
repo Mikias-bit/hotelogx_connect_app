@@ -396,6 +396,9 @@ function UsersPanel() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("front-office");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [contact, setContact] = useState<{ id: string; title: string; phone: string; whatsapp: boolean } | null>(null);
+  const [contactError, setContactError] = useState('');
+  const [savingContact, setSavingContact] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -522,6 +525,24 @@ function UsersPanel() {
               >
                 {editingUserId === u.id ? "Done" : "Change role"}
               </Button>
+              <Button size="sm" variant="quiet" onClick={() => { setContact({ id: u.id, title: u.title || '', phone: u.phone || '', whatsapp: !!u.whatsapp }); setContactError(''); }}>Contact details</Button>
+              {contact?.id === u.id && <form className="w-full space-y-3 rounded border border-line p-3" onSubmit={async event => {
+                event.preventDefault(); setSavingContact(true); setContactError('');
+                try {
+                  const saved = await api.updateStaffContact(contact.id, contact);
+                  if (!saved) throw new Error('Contact details were not saved');
+                  store.setState(state => ({ ...state, users: state.users.map(user => user.id === saved.id ? { ...user, ...saved } : user) }));
+                  window.dispatchEvent(new Event('hotelogx:whatsapp-updated')); setContact(null);
+                } catch (error) { setContactError(error instanceof Error ? error.message : 'Could not save contact details'); }
+                finally { setSavingContact(false); }
+              }}>
+                <label className="block text-xs">Job title<input required maxLength={100} value={contact.title} onChange={event => setContact({ ...contact, title: event.target.value })} className="mt-1 w-full rounded border border-line p-2 text-sm" placeholder="Housekeeping Supervisor" /></label>
+                <label className="block text-xs">WhatsApp number (with country code)<input type="tel" value={contact.phone} onChange={event => setContact({ ...contact, phone: event.target.value })} className="mt-1 w-full rounded border border-line p-2 text-sm" placeholder="+31..." /></label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={contact.whatsapp} onChange={event => setContact({ ...contact, whatsapp: event.target.checked })} />Enable staff WhatsApp</label>
+                <p className="text-xs text-ink-3">The manager's WhatsApp contacts include Front Office and department accounts with Manager, Supervisor, Head or Lead in their job title. Workers remain in Assignments.</p>
+                {contactError && <p role="alert" className="text-sm text-red-700">{contactError}</p>}
+                <div className="flex gap-2"><Button type="submit" size="sm" disabled={savingContact}>{savingContact ? 'Saving...' : 'Save contact'}</Button><Button type="button" size="sm" variant="quiet" disabled={savingContact} onClick={() => setContact(null)}>Cancel</Button></div>
+              </form>}
               {u.role !== "manager" && (
                 <Button
                   size="sm"

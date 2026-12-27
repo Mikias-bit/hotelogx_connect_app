@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
-import { createStaffConversations, staffDepartments } from '../modules/whatsapp/staffConversations.js';
+import { createStaffConversations, staffDepartments, isLeadershipContact } from '../modules/whatsapp/staffConversations.js';
 
 test('staff conversation access requires a hotel and an operational role', () => {
   for (const user of [null, { role: 'manager' }, { hotelId: 'x', role: 'guest' }]) assert.throws(() => staffDepartments(user), /denied/);
@@ -12,7 +12,7 @@ test('staff conversation access requires a hotel and an operational role', () =>
 test('staff conversations persist scoped replies, prevent repeat sends and track delivery', { skip: process.env.OPERATIONS_DATABASE_TESTS !== 'true', timeout: 180000 }, async () => {
   assert.match(new URL(process.env.DATABASE_URL).searchParams.get('schema') || '', /^operations_test_[a-f0-9]{16}$/);
   const db = new PrismaClient(), sent = [], notifications = [];
-  const now = new Date(), hotelId = 'staff-test-a', user = { hotelId, id: 'manager-test', role: 'manager' };
+  const now = new Date(), hotelId = 'staff-test-a', user = { hotelId, id: 'supervisor-test', role: 'housekeeping' };
   let outcome = { success: true, messageId: 'test-provider-outbound' };
   const service = createStaffConversations({ db, now: () => now, send: async payload => { sent.push(payload); return outcome; }, broadcast: (...args) => notifications.push(args) });
   const integration = { hotelId, phoneNumberId: 'test-phone', targetType: 'internal' };
@@ -21,7 +21,7 @@ test('staff conversations persist scoped replies, prevent repeat sends and track
     const worker = await db.housekeepingWorker.create({ data: { hotelId, name: 'Housekeeping test', phone: '+31612345678', whatsappEnabled: true } });
     await db.maintenanceWorker.create({ data: { hotelId, name: 'Maintenance test', phone: '+31687654321', whatsappEnabled: true } });
     let rows = await service.list(user);
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 1);
     const thread = rows.find(row => row.department === 'Housekeeping');
     assert.equal(thread.canReply, false);
     const input = { message: 'Please check room 101', requestId: 'request-00000000001' };
@@ -64,6 +64,47 @@ test('staff conversations persist scoped replies, prevent repeat sends and track
     rows = await service.list(user);
     const packet = rows.find(row => row.id === thread.id).messages.find(message => message.id === packetId);
     assert.deepEqual(packet.buttons, [{ label: 'Start' }]); assert.equal(packet.deliveryStatus, 'failed');
+    const manager = { ...user, id: 'manager-test', role: 'manager' };
+    await assert.rejects(service.reply(manager, thread.id, input), /not found/);
+    assert.equal((await service.list(manager)).length, 0, 'workers are not manager contacts');
+    const leader = await db.user.create({ data: { hotelId, name: 'HK Supervisor', email: 'supervisor@staff-test.invalid', role: 'housekeeping', title: 'Housekeeping Supervisor', phone: '+31622222222', whatsapp: true } });
+    const front = await db.user.create({ data: { hotelId, name: 'Front Office', email: 'front@staff-test.invalid', role: 'front-office', title: 'Receptionist', phone: '+31633333333', whatsapp: true } });
+    await db.user.create({ data: { hotelId, name: 'Cleaner', email: 'cleaner@staff-test.invalid', role: 'housekeeping', title: 'Cleaner', phone: '+31644444444', whatsapp: true } });
+    await db.user.create({ data: { hotelId: 'staff-test-b', name: 'Other Supervisor', email: 'other@staff-test.invalid', role: 'housekeeping', title: 'Supervisor', phone: '+31655555555', whatsapp: true } });
+    rows = await service.list(manager);
+    assert.equal(rows.length, 2);
+    assert(rows.every(row => row.role === 'leadership' && !row.canReply));
+    const leaderThread = rows.find(row => row.phone === '31622222222');
+    const leaderMessage = { ...incoming, id: 'lead-in', from: '31622222222', text: { body: 'Morning update' } };
+    assert.equal(await service.chat(integration, leaderMessage), true);
+    assert.equal(await service.chat(integration, leaderMessage), true);
+    assert.equal(await service.chat({ ...integration, targetType: 'guest' }, leaderMessage), false);
+    rows = await service.list(manager);
+    assert.equal(rows.find(row => row.id === leaderThread.id).messages.length, 1);
+    assert.equal(rows.find(row => row.id === leaderThread.id).canReply, true);
+    await assert.rejects(service.reply(user, leaderThread.id, input), /not found/);
+    outcome = { success: true, messageId: 'leader-out' };
+    await service.reply(manager, leaderThread.id, input);
+    assert.equal(sent.at(-1).to, '31622222222');
+    assert.equal((await service.list(user)).some(row => row.role === 'leadership'), false);
+    await db.user.update({ where: { id: leader.id }, data: { whatsapp: false } });
+    assert.equal((await service.list(manager)).length, 1);
+    await assert.rejects(service.reply(manager, leaderThread.id, { ...input, requestId: 'request-disabled-0001' }), /not registered/);
+    const frontMessage = { ...incoming, id: 'front-in', from: front.phone.slice(1) };
+    assert.equal(await service.chat(integration, frontMessage), true);
+    rows = await service.list(manager);
+    assert.equal(rows[0].department, 'Front Office'); assert.equal(rows[0].canReply, true);
+    await db.user.delete({ where: { id: front.id } });
+    assert.equal((await service.list(manager)).length, 0);
     assert(notifications.length > 0);
   } finally { await db.$disconnect(); }
+});
+
+
+test('leadership contacts exclude workers, invalid numbers and disabled WhatsApp', () => {
+  const user = { role: 'housekeeping', title: 'Housekeeping Supervisor', phone: '+31 622 222 222', whatsapp: true };
+  assert.equal(isLeadershipContact(user), true);
+  for (const change of [{ title: 'Housekeeping Staff' }, { whatsapp: false }, { phone: '' }, { role: 'manager' }]) assert.equal(!!isLeadershipContact({ ...user, ...change }), false);
+  assert.equal(isLeadershipContact({ ...user, role: 'front-office', title: 'Receptionist' }), true);
+  assert.equal(isLeadershipContact({ ...user, role: 'maintenance', title: 'Lead Technician' }), true);
 });
