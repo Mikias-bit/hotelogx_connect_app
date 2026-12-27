@@ -216,7 +216,7 @@ test('daily plan changes preserve history, isolate hotels and invalidate stale W
 });
 
 
-test('room inspection and release remain separate; housekeeping faults link through repair and follow-up', { skip: process.env.OPERATIONS_DATABASE_TESTS !== 'true', timeout: 180000 }, async () => {
+test('passed inspection releases the room; housekeeping faults link through repair and follow-up', { skip: process.env.OPERATIONS_DATABASE_TESTS !== 'true', timeout: 180000 }, async () => {
   const db = new PrismaClient(), sent = [], notices = [];
   const manager = { id: 'ready-manager', hotelId: 'ready-a', role: 'manager' };
   const fo = { ...manager, id: 'ready-fo', role: 'front-office' }, hkUser = { ...manager, id: 'ready-hk', role: 'housekeeping' };
@@ -288,7 +288,8 @@ test('room inspection and release remain separate; housekeeping faults link thro
     assert.equal((await room('100')).cleanliness, 'Awaiting inspection'); assert.equal((await room('100')).ready, false);
     const stale = (await room('100')).token;
     await action(hkUser, '100', 'inspect');
-    assert.equal((await room('100')).releaseStatus, 'Awaiting release approval');
+    assert.equal((await room('100')).releaseStatus, 'Ready for Front Office');
+    assert.equal((await room('100')).releasedBy, hkUser.id);
     await assert.rejects(readiness.update(fo, '100', { action: 'release', token: stale, note: 'Old screen' }), { status: 409 });
     await action(fo, '100', 'release'); assert.equal((await room('100')).ready, true);
     assert.equal((await room('100')).inspectedBy, hkUser.id); assert.equal((await room('100')).releasedBy, fo.id);

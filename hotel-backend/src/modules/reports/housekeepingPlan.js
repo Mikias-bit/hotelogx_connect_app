@@ -63,13 +63,13 @@ export async function reconcileHousekeeping(tx, report, existing, hotelId) {
       continue;
     }
     if (!old) {
-      const related = protectedRooms.has(data.room);
+      const related = protectedRooms.has(data.room) || !data.room;
       await tx.reportTask.create({ data: { id, ...source, data, sourceReviewRequired: related, status: review?.status === 'done' ? 'Completed' : 'New' } });
       await invalidateTaskRoomApprovals(tx, hotelId, [{ data }]);
     } else if (old.contentHash !== row.contentHash || !old.sourcePresent) {
       const preserve = old.assignedWorkerId || old.status !== 'New' || Object.keys(old.overrides || {}).length;
       await tx.reportTask.update({ where: { id }, data: { ...source, sourcePresent: true, active: old.status !== 'Cancelled', planVersion: { increment: 1 },
-        ...(preserve ? { pendingSourceData: data, sourceReviewRequired: !['Completed', 'Cancelled'].includes(old.status) } : { data, sourceReviewRequired: false }) } });
+        ...(preserve ? { pendingSourceData: data, sourceReviewRequired: !['Completed', 'Cancelled'].includes(old.status) } : { data, sourceReviewRequired: !data.room }) } });
       await tx.reportTaskEvent.create({ data: { hotelId, taskId: id, actor: 'report-engine', text: preserve ? 'Morning plan changed. Execution and assignment retained; review the new instructions before continuing open work.' : 'Morning plan instructions updated before assignment.' } });
       await invalidateTaskRoomApprovals(tx, hotelId, [old, { data }]);
     }

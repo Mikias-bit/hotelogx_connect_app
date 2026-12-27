@@ -8,6 +8,15 @@ const str = (value, max = 2000) => value == null ? '' : String(value).slice(0, m
 const textList = value => Array.isArray(value) ? value.map(v => typeof v === 'string' ? v : v.name || v.full_name || '').filter(Boolean).join(', ') : str(value);
 export function normalizeRows(kind, rows) {
   if (!Array.isArray(rows) || rows.length > 10000) fail('Report rows must be an array of at most 10000 items');
+  if (kind === 'occupancy') {
+    const fields = ['arrivals', 'departures', 'inHouse'];
+    const row = rows[0];
+    if (rows.length !== 1 || !row || Array.isArray(row) || typeof row !== 'object'
+      || Object.keys(row).some(key => !fields.includes(key))
+      || fields.some(key => !Number.isSafeInteger(row[key]) || row[key] < 0 || row[key] > 1000000)) fail('Dashboard summary requires three non-negative whole-number counts');
+    const data = Object.fromEntries(fields.map(key => [key, row[key]]));
+    return [{ itemKey: hash('occupancy'), contentHash: hash(data), ...data }];
+  }
   const keys = new Set();
   return rows.map(row => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) fail('Invalid report row');
@@ -15,9 +24,21 @@ export function normalizeRows(kind, rows) {
     if (kind === 'housekeeping') {
       const room = str(row.room_number || row.room || row.old_room || row.new_room || row.raw_room_id, 120);
       const task = str(row.task || row.type, 120);
-      if (!room || !task) fail('Housekeeping rows require a room and task');
+      const reservation = str(row.reservation_id || row.confirmation_no, 160);
+      const guest = str(row.guest_name);
+      if (!task || (!room && !reservation && !guest)) fail('Housekeeping rows require a room or reservation reference, and task');
       data = { room, task, comment: str(row.comment || row.note || row.reason), oldRoom: str(row.old_room), newRoom: str(row.new_room), checkoutTime: str(row.expected_checkout || row.checkout_time) };
-      identity = [room, task];
+      // Different Mews resources can share a display name. Use the stable resource
+      // identity when supplied, retaining the legacy identity for older engines.
+      const roomId = str(row.raw_room_id, 160);
+      if (roomId) data.roomId = roomId;
+      identity = roomId ? ['resource', roomId, task] : [room, task];
+      if (!room) {
+        // Legacy engines omit reservation IDs here. Hash the available reference
+        // without exposing guest names to housekeeping; ambiguous repeats still fail.
+        identity = ['unassigned', reservation || hash([guest, data.checkoutTime]), task];
+        data.comment = `Room missing in Mews. Select the correct room before assigning this task.${data.comment ? ` ${data.comment}` : ''}`;
+      }
     } else if (kind === 'vip') {
       const reservation = str(row.reservation_id || row.confirmation_no, 160);
       if (!reservation || !row.vip_type) fail('VIP rows require a reservation and VIP classification');
@@ -45,10 +66,10 @@ export function validateEnvelope(body, source) {
   if (typeof body.run_id !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(body.run_id)) fail('Invalid report run ID');
   const generatedAt = new Date(body.generated_at);
   if (!body.generated_at || !Number.isFinite(generatedAt.getTime()) || generatedAt.getTime() > Date.now() + 300000) fail('Invalid report generation timestamp');
-  if (!Array.isArray(body.reports) || !body.reports.length || body.reports.length > 3) fail('Expected one to three reports');
+  if (!Array.isArray(body.reports) || !body.reports.length || body.reports.length > 4) fail('Expected one to four reports');
   const seen = new Set();
   return body.reports.map(report => {
-    if (!kinds.includes(report.kind) || seen.has(report.kind) || !validDate(report.date)) fail('Invalid report kind/date or duplicate kind');
+    if (![...kinds, 'occupancy'].includes(report.kind) || seen.has(report.kind) || !validDate(report.date)) fail('Invalid report kind/date or duplicate kind');
     seen.add(report.kind);
     if (!['complete', 'failed'].includes(report.status)) fail('Report status must be complete or failed');
     const rows = report.status === 'complete' ? normalizeRows(report.kind, report.rows) : [];

@@ -51,6 +51,7 @@ export async function readinessContext(db, hotelId) {
     return { number, floor: room?.floor, arrivalTime: room?.arrivalTime, guestStatus: room?.guestStatus, cleanliness, ready, restrictions,
       releaseStatus: ready ? 'Ready for Front Office' : restrictions.length ? 'Restricted' : inspected ? 'Awaiting release approval' : 'Not ready',
       token: hash([contextHash, saved?.version || 0]), contextHash, version: saved?.version || 0,
+      needsCleaning: saved?.needsCleaning || false,
       occupied: saved?.occupied || false, dnd: saved?.dnd || false, maintenanceBlocked: saved?.maintenanceBlocked || false, otherRestriction: saved?.otherRestriction || '',
       inspectedAt: inspected ? saved.inspectedAt : null, inspectedBy: inspected ? saved.inspectedBy : null,
       releasedAt: ready ? saved.releasedAt : null, releasedBy: ready ? saved.releasedBy : null,
@@ -68,14 +69,16 @@ export function createReadinessService({ db, broadcast = () => {} }) {
     if (user.role !== 'maintenance') await syncOperations(db, user);
     const rooms = await readinessContext(db, user.hotelId);
     const events = await db.roomReadinessEvent.findMany({ where: { hotelId: user.hotelId }, orderBy: { at: 'desc' }, take: 300 });
-    return { rooms: rooms.map(({ contextHash, ...room }) => ({ ...room, history: events.filter(e => e.roomNumber === room.number).slice(0, 20) })) };
+    return { rooms: rooms.map(({ contextHash, ...room }) => ({ ...room,
+      cleaningReason: room.needsCleaning ? events.find(e => e.roomNumber === room.number && ['inspection_failed', 'needs_cleaning'].includes(e.action))?.note || '' : '',
+      history: events.filter(e => e.roomNumber === room.number).slice(0, 20) })) };
   }
   async function update(user, number, input = {}) {
     authorize(user);
     const { action, token, note = '' } = input;
     if (!['manager', 'front-office', 'housekeeping'].includes(user.role)) fail('Room readiness changes require Front Office or housekeeping management', 403);
-    if (!['cleaned', 'needs_cleaning', 'inspect', 'release', 'revoke', 'restrictions'].includes(action) || typeof token !== 'string' || typeof note !== 'string' || !note.trim() || note.length > 2000) fail('Choose an action and enter a reason');
-    if (['cleaned', 'inspect', 'needs_cleaning'].includes(action) && !['manager', 'housekeeping'].includes(user.role)) fail('Housekeeping inspection access required', 403);
+    if (!['cleaned', 'needs_cleaning', 'inspection_failed', 'inspect', 'release', 'revoke', 'restrictions'].includes(action) || typeof token !== 'string' || typeof note !== 'string' || !note.trim() || note.length > 2000) fail('Choose an action and enter a reason');
+    if (['cleaned', 'inspect', 'inspection_failed', 'needs_cleaning'].includes(action) && !['manager', 'housekeeping'].includes(user.role)) fail('Housekeeping inspection access required', 403);
     if (['release', 'revoke'].includes(action) && !['manager', 'front-office'].includes(user.role)) fail('Front Office release approval required', 403);
     await syncOperations(db, user);
     await db.$transaction(async tx => {
@@ -93,12 +96,17 @@ export function createReadinessService({ db, broadcast = () => {} }) {
         if (!r || ['occupied', 'dnd', 'maintenanceBlocked'].some(k => typeof r[k] !== 'boolean') || typeof r.otherRestriction !== 'string' || r.otherRestriction.length > 500) fail('Enter valid room restrictions');
         data = { ...data, ...reset, occupied: r.occupied, dnd: r.dnd, maintenanceBlocked: r.maintenanceBlocked, otherRestriction: r.otherRestriction.trim() };
       } else if (action === 'cleaned') data = { ...data, ...reset, cleaningConfirmedAt: new Date(), needsCleaning: false };
-      else if (action === 'needs_cleaning') data = { ...data, ...reset, cleaningConfirmedAt: null, needsCleaning: true };
-      else if (action === 'inspect') data = { ...data, inspectedAt: new Date(), inspectedBy: user.id, inspectionHash: row.contextHash, releasedAt: null, releasedBy: null, releaseHash: null };
+      else if (['needs_cleaning', 'inspection_failed'].includes(action)) data = { ...data, ...reset, cleaningConfirmedAt: null, needsCleaning: true };
+      else if (action === 'inspect') {
+        const approvedAt = new Date();
+        data = { ...data, inspectedAt: approvedAt, inspectedBy: user.id, inspectionHash: row.contextHash,
+          releasedAt: approvedAt, releasedBy: user.id, releaseHash: row.contextHash };
+      }
       else if (action === 'release') data = { ...data, releasedAt: new Date(), releasedBy: user.id, releaseHash: row.contextHash };
       else data = { ...data, releasedAt: null, releasedBy: null, releaseHash: null };
       await tx.roomReadiness.upsert({ where: { hotelId_roomNumber: { hotelId: user.hotelId, roomNumber: number } }, create: { hotelId: user.hotelId, roomNumber: number, ...data, version: 1 }, update: data });
       await tx.roomReadinessEvent.create({ data: { hotelId: user.hotelId, roomNumber: number, actor: user.id, action, note: note.trim() } });
+      if (action === 'inspect') await tx.roomReadinessEvent.create({ data: { hotelId: user.hotelId, roomNumber: number, actor: user.id, action: 'auto_release', note: 'Automatically ready for Front Office after a passed inspection with no blockers.' } });
     }, { timeout: 30000 });
     broadcast(user.hotelId, 'readiness:updated', { refresh: true });
     return { saved: true };

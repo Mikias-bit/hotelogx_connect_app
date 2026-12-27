@@ -44,6 +44,38 @@ if "from services.report_publisher import" not in s:
     # Use the hotel's business date when no explicit report date was supplied.
     s = s.replace("target_date = date.today()", "target_date = self._hotel_today()")
     p.write_text(s, encoding="utf-8")
+# Upgrade an existing publisher hook as well as a fresh installation. Connect is
+# an optional destination; its outage must not stop email/GCS runs for other hotels.
+old_hook = '''        # Publish structured data only after preserving the existing JSON/PDF artifacts.
+        if os.getenv("CONNECT_REPORTS_URL"):
+            envelope = build_envelope(result, hotel_id)
+            if envelope:
+                snapshot = f"{reports_dir}/connect_{hotel_tag}{timestamp}_{envelope['run_id']}.json"
+                with open(snapshot, "w", encoding="utf-8") as handle:
+                    json.dump(envelope, handle, default=str)
+                _upload_to_gcs(snapshot)
+                publish_envelope(envelope)
+'''
+new_hook = '''        # Connect is an optional additional destination after email and JSON/PDF exports.
+        delivery = publish_optional_report(result, hotel_id, reports_dir, archive=_upload_to_gcs)
+        log = logger.warning if delivery["status"] == "failed" else logger.info
+        log("Connect report delivery: hotel=%s status=%s snapshot=%s reason=%s",
+            hotel_id, delivery["status"], delivery["snapshot"], delivery["reason"])
+'''
+if old_hook in s:
+    s = s.replace(old_hook, new_hook, 1).replace(
+        "from services.report_publisher import build_envelope, publish_envelope",
+        "from services.report_publisher import publish_optional_report", 1)
+    p.write_text(s, encoding="utf-8")
+elif "delivery = publish_optional_report(" not in s:
+    raise SystemExit("Cannot locate the existing Connect persistence hook; inspect main.py before deployment")
+if "from services.report_publisher import publish_optional_report\n" in s:
+    s = s.replace("from services.report_publisher import publish_optional_report\n",
+                  "from services.report_publisher import publish_optional_report, selected_hotel_ids, connect_upload_configured\n", 1)
+    s = s.replace('        raw = os.getenv("HOTEL_IDS") or os.getenv("HOTEL_RULES_HOTEL_IDS") or ""\n        return [item.strip() for item in raw.split(",") if item.strip()]',
+                  '        return selected_hotel_ids()')
+    s = s.replace("bool(os.getenv('CONNECT_REPORTS_URL'))", "connect_upload_configured(self.config.hotel_id)")
+    p.write_text(s, encoding="utf-8")
 p = root / "engine/accounting.py"
 s = p.read_text(encoding="utf-8")
 begin = s.index("async def departure_bills_check(")
@@ -75,4 +107,5 @@ if "get_vip_data(self, target_date: date = None, *, strict=False)" not in s:
     s = s.replace('exclude_reservation_ids=[r.get("Id") for r in arrivals if r.get("Id")],', 'exclude_reservation_ids=[r.get("Id") for r in arrivals if r.get("Id")],\n            strict=strict,')
     p.write_text(s, encoding="utf-8")
 shutil.copy2(Path(__file__).with_name("connect_nightly.py"), root / "services/connect_nightly.py")
+shutil.copy2(Path(__file__).with_name("connect_occupancy.py"), root / "services/connect_occupancy.py")
 print("Installed report publishing and strict report checks; no production workflows executed.")

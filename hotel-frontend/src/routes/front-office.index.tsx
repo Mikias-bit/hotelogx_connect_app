@@ -1,3 +1,4 @@
+import { useOccupancy } from '@/lib/useOccupancy';
 import { GuestEscalationCount } from '@/components/GuestHandoffs';
 import { useReadiness } from '@/lib/useReadiness';
 import { useState } from 'react';
@@ -35,6 +36,7 @@ function FrontOfficeDashboard() {
   const user = useCurrentUser();
   const operations = useOperations();
   const readiness = useReadiness();
+  const occupancy = useOccupancy();
   const [detail, setDetail] = useState<'vip' | 'departure_bills' | null>(null);
   const navigate = useNavigate();
   const escalations = useApp(selectors.escalations);
@@ -50,20 +52,19 @@ function FrontOfficeDashboard() {
   const arrivalsWaiting = rooms.filter(r => r.arrivalTime && !readyRooms.some(ready => ready.number === r.number));
   const aiHandling = conversations.filter((c) => c.aiStatus === "ai-handling").length;
 
-  const arrivalsCount = rooms.filter((r) => r.arrivalTime).length;
-  const departuresCount = rooms.filter((r) => r.guestStatus === "Departed" || r.guestStatus === "Departing").length;
+  const arrivalsCount = occupancy.counts?.arrivals ?? '?';
+  const departuresCount = occupancy.counts?.departures ?? '?';
   const vipSource = operations.data?.sources.find(s => s.kind === 'vip');
   const vipArrivalsCount = vipSource?.status === 'complete' && !vipSource.stale ? operations.data?.vips.length ?? 0 : 0;
   const balanceSource = operations.data?.sources.find(s => s.kind === 'departure_bills');
   const balanceCount = operations.data?.tasks.filter(t => t.department === 'Billing' && t.status !== 'Completed').length ?? 0;
   const vipReady = vipSource?.status === 'complete' && !vipSource.stale && !vipSource.latestRunFailed && !operations.error;
   const balancesReady = balanceSource?.status === 'complete' && !balanceSource.stale && !balanceSource.latestRunFailed && !operations.error;
-  const earlyCheckInsCount = rooms.filter((r) => r.earlyCheckIn).length;
   const totalMessages = conversations.reduce((acc, c) => acc + (c.messages?.length || 0), 0);
 
   const lines: BriefLine[] = [
     {
-      text: readiness.error || readiness.loading ? "Room readiness is not yet confirmed. Open Room readiness before allocating a room." : `${arrivalsCount} arrivals scheduled today. ${readyRooms.length} rooms are released and ${arrivalsWaiting.length} arrivals are currently waiting on housekeeping.`,
+      text: occupancy.stale ? occupancy.statusText : readiness.error || readiness.loading ? "Room readiness is not yet confirmed. Open Room readiness before allocating a room." : `${arrivalsCount} arrivals still expected today. ${readyRooms.length} rooms are released and ${arrivalsWaiting.length} arrivals are currently waiting on housekeeping.`,
       tone: arrivalsWaiting.length > 0 ? "attend" : "good",
     },
     {
@@ -75,7 +76,7 @@ function FrontOfficeDashboard() {
       tone: escalations.length > 0 ? "urgent" : "good",
     },
     {
-      text: readiness.error || readiness.loading ? "Inspection and release approvals are loading or unavailable." : `${readyRooms.length} out of ${rooms.length} total rooms have current inspection and Front Office release approval.`,
+      text: readiness.error || readiness.loading ? "Inspection and release approvals are loading or unavailable." : `${readyRooms.length} out of ${rooms.length} total rooms have passed inspection and are ready for Front Office.`,
       tone: "good",
     },
   ];
@@ -102,8 +103,8 @@ function FrontOfficeDashboard() {
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <StatCard label="Arrivals" value={arrivalsCount} hint={`${earlyCheckInsCount} early`} icon={LogIn} tone="pine" delay={0} />
-          <StatCard label="Departures" value={departuresCount} hint="late checkouts monitored" icon={LogOut} tone="mute" delay={40} />
+          <StatCard label="Arrivals" value={arrivalsCount} hint={`Still to check in ? ${occupancy.statusText}`} icon={LogIn} tone="pine" delay={0} />
+          <StatCard label="Departures" value={departuresCount} hint={`Still to check out ? ${occupancy.statusText}`} icon={LogOut} tone="mute" delay={40} />
           <StatCard label="Rooms ready" value={readiness.error || readiness.loading ? "?" : `${readyRooms.length}/${readiness.rooms.length}`} onClick={() => navigate({ to: "/front-office/rooms" })} hint="Inspect restrictions and release approvals" icon={BedDouble} tone="attend" delay={80} />
           <StatCard label="Open requests" value={guestRequests.length} hint="in-house guests" icon={MessageSquare} tone="ai" delay={120} />
           <StatCard label="VIPs" value={vipReady ? vipArrivalsCount : '—'} hint="View VIP guests" icon={Crown} tone="pine" delay={160} onClick={() => setDetail('vip')} />

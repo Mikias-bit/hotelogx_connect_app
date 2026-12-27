@@ -7,6 +7,7 @@ export const hkLabels = { extra_bed_requested: 'Prepare extra bed', post_repair_
 export const failOperation = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 export const executionId = (hotelId, kind, date, key) => `rt-${hash([hotelId, kind, date, key])}`;
 export async function assertCurrentSource(tx, hotelId, rows, today) {
+  if (rows.some(r => r.kind === 'housekeeping' && !planData(r).room && !planData(r).location)) failOperation('Select the missing room before assigning or starting this task.', 409);
   if (rows.some(r => (r.reportDate !== today && !r.carryForward) || carryNeedsReview(r, today) || r.sourceReviewRequired)) failOperation('The plan needs staff review or belongs to another day. Refresh before continuing.', 409);
   await assertNoOpenRepairs(tx, hotelId, rows);
   await assertUnblocked(tx, hotelId, 'report', rows.filter(r => r.kind === 'housekeeping').map(r => r.id));

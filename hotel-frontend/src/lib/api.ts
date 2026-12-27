@@ -1,4 +1,5 @@
 import type { KnowledgeEntry, KnowledgeManagementData } from './knowledge';
+import type { OccupancySummary } from './useOccupancy';
 import type { ShiftHandover, HandoverInput } from './shiftHandover';
 export type DepartmentHours = { enabled: boolean; start: string; end: string; days: number[] };
 export type TechnicalRouting = { remote_batteries: string; lamp_check: string; tv_help: string; wifi_help: string; departmentHours: Record<'Housekeeping' | 'Maintenance', DepartmentHours> };
@@ -305,6 +306,7 @@ export const api = {
 
   // Manager & Health
   getDailyReports: (date?: string) => request<any>(`/reports${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+  getOccupancySummary: () => request<OccupancySummary>('/reports/occupancy'),
   getRoomReadiness: () => request<{ rooms: ReadyRoom[] }>('/room-readiness'),
   updateRoomReadiness: (room: string, input: unknown) => request(`/room-readiness/${encodeURIComponent(room)}`, { method: 'PATCH', body: JSON.stringify(input) }),
   reportHousekeepingRepair: (id: string, input: unknown) => request<{ id: string }>(`/operations/tasks/${encodeURIComponent(id)}/maintenance`, { method: 'POST', body: JSON.stringify(input) }),

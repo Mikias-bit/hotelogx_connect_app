@@ -3,7 +3,7 @@ import { api } from './api';
 import { useCurrentUser } from './session';
 export interface ReadyRoom {
   number: string; floor?: number; arrivalTime?: string; guestStatus?: string;
-  cleanliness: string; ready: boolean; releaseStatus: string; restrictions: string[];
+  cleanliness: string; cleaningReason?: string; ready: boolean; releaseStatus: string; restrictions: string[];
   token: string; version: number; occupied: boolean; dnd: boolean; maintenanceBlocked: boolean; otherRestriction: string;
   canInspect: boolean; inspectedAt?: string; inspectedBy?: string; releasedAt?: string; releasedBy?: string;
   openTasks: { id: string; title: string; status: string }[];

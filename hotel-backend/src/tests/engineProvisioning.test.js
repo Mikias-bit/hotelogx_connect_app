@@ -22,6 +22,14 @@ test('provisions a scoped hotel and preserves all unrelated secret fields', () =
   assert.deepEqual(mergeEngineHotel(result.secret, input), result);
 });
 
+test('normalizes Mews host and connector addresses while rejecting different environments', () => {
+  const demo = { ...input, integration: { ...input.integration, baseUrl: 'https://api.mews-demo.com' } };
+  const result = mergeEngineHotel({ MEWS_BASE_URL: 'https://api.mews-demo.com/api/connector/v1/' }, demo);
+  assert.equal(result.secret.MEWS_BASE_URL, 'https://api.mews-demo.com/api/connector/v1');
+  assert.throws(() => mergeEngineHotel({ MEWS_BASE_URL: 'https://api.mews.com/api/connector/v1' }, demo));
+  assert.throws(() => mergeEngineHotel({}, { ...demo, integration: { ...demo.integration, baseUrl: null } }));
+});
+
 test('adopts an existing engine ID and preserves it when Mews credentials rotate', () => {
   const result = mergeEngineHotel({ MEWS_ACCESS_TOKENS: { Existing0001: 'access-a' } }, input);
   assert.equal(result.engineHotelId, 'Existing0001');

@@ -1,3 +1,4 @@
+import { useOccupancy } from '@/lib/useOccupancy';
 import { GuestEscalationCount } from '@/components/GuestHandoffs';
 import { useReadiness } from '@/lib/useReadiness';
 import { OperationalDetails } from '@/components/OperationalDetails';
@@ -42,6 +43,7 @@ function ManagerDashboard() {
   const user = useCurrentUser();
   const operations = useOperations();
   const readiness = useReadiness();
+  const occupancy = useOccupancy();
   const [detail, setDetail] = useState<'vip' | 'departure_bills' | null>(null);
   const navigate = useNavigate();
   const escalations = useApp(selectors.escalations).filter(c => c.escalation?.kind !== 'reservation_verification');
@@ -85,10 +87,9 @@ function ManagerDashboard() {
   const outOfService = rooms.filter((r) => r.status === "Blocked" || r.status === "Maintenance").length;
   const aiHandled = conversations.filter((c) => c.aiStatus === "ai-handling" || c.aiStatus === "resolved").length;
 
-  const arrivalsCount = rooms.filter((r) => r.arrivalTime).length;
-  const departuresCount = rooms.filter((r) => r.guestStatus === "Departed" || r.guestStatus === "Departing").length;
-  const inHouseCount = rooms.filter((r) => r.guestStatus !== "Vacant").length;
-  const occupancyRate = rooms.length ? Math.round((inHouseCount / rooms.length) * 100) : 0;
+  const arrivalsCount = occupancy.counts?.arrivals ?? '?';
+  const departuresCount = occupancy.counts?.departures ?? '?';
+  const inHouseCount = occupancy.counts?.inHouse ?? '?';
   const vipSource = operations.data?.sources.find(s => s.kind === 'vip');
   const vipArrivalsCount = vipSource?.status === 'complete' && !vipSource.stale ? operations.data?.vips.length ?? 0 : 0;
   const balanceSource = operations.data?.sources.find(s => s.kind === 'departure_bills');
@@ -100,9 +101,9 @@ function ManagerDashboard() {
 
   const briefLines: BriefLine[] = [
     {
-      text: `${arrivalsCount} arrivals and ${departuresCount} departures. ${vipArrivalsCount} VIP preparations, ${earlyCheckInsCount} early check-ins already agreed.`,
+      text: occupancy.stale ? occupancy.statusText : `${arrivalsCount} arrivals and ${departuresCount} departures still expected today. ${vipArrivalsCount} VIP preparations, ${earlyCheckInsCount} early check-ins already agreed.`,
       tone: "ai",
-      meta: `${occupancyRate}% occupancy`,
+      meta: occupancy.statusText,
     },
     {
       text: `${totalMessages} messages recorded across channels, handling ${aiHandled} conversations autonomously.`,
@@ -195,9 +196,9 @@ function ManagerDashboard() {
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-          <StatCard label="Arrivals" value={arrivalsCount} hint={`${vipArrivalsCount} VIP`} icon={LogIn} tone="pine" delay={0} />
-          <StatCard label="Departures" value={departuresCount} hint={`${earlyCheckInsCount} early checkouts`} icon={LogOut} tone="mute" delay={40} />
-          <StatCard label="In-house" value={inHouseCount} hint={`${occupancyRate}% occupancy`} icon={Users} tone="pine" delay={80} />
+          <StatCard label="Arrivals" value={arrivalsCount} hint={`Still to check in ? ${occupancy.statusText}`} icon={LogIn} tone="pine" delay={0} />
+          <StatCard label="Departures" value={departuresCount} hint={`Still to check out ? ${occupancy.statusText}`} icon={LogOut} tone="mute" delay={40} />
+          <StatCard label="In-house" value={inHouseCount} hint={`Checked-in stays ? ${occupancy.statusText}`} icon={Users} tone="pine" delay={80} />
           <StatCard label="VIPs" value={vipReady ? vipArrivalsCount : '—'} hint="View VIP guests" icon={Crown} tone="pine" delay={100} onClick={() => setDetail('vip')} />
           <StatCard label="Departure balances" value={balancesReady ? balanceCount : '—'} hint="Problems to review" icon={TriangleAlert} tone="attend" delay={110} emphasis={balancesReady && balanceCount > 0} onClick={() => setDetail('departure_bills')} />
           <StatCard label="Guest requests" value={guestRequests.length} hint="open right now" icon={MessageSquare} tone="ai" delay={120} />

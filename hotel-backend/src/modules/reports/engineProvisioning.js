@@ -3,6 +3,11 @@ import { hash } from './reportService.js';
 
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value);
+const connectorBase = value => {
+  const base = typeof value === 'string' ? value.replace(/\/+$/, '') : '';
+  if (!/^https:\/\/api\.mews(?:-demo)?\.com(?:\/api\/connector\/v1)?$/.test(base)) throw new Error('Validated PMS environment required');
+  return `${new URL(base).origin}/api/connector/v1`;
+};
 
 // Pure merge: retain all unrelated secret fields and hotels. The caller serializes writes.
 export function mergeEngineHotel(secret, { hotel, integration, source, accessToken, clientToken, reportsUrl }) {
@@ -22,11 +27,12 @@ export function mergeEngineHotel(secret, { hotel, integration, source, accessTok
   const sharedClient = next.MEWS_CLIENT_TOKEN || next['mews-client_token'];
   const sharedBase = next.MEWS_BASE_URL || next.mews_base_url;
   if (sharedClient && sharedClient !== clientToken) throw new Error('Engine client token does not match the validated integration');
-  if (sharedBase && sharedBase.replace(/\/+$/, '') !== integration.baseUrl?.replace(/\/+$/, '')) throw new Error('Engine PMS environment does not match the validated integration');
+  const baseUrl = connectorBase(integration.baseUrl);
+  if (sharedBase && connectorBase(sharedBase) !== baseUrl) throw new Error('Engine PMS environment does not match the validated integration');
   if (!/^https:\/\/[^?#]+\/api\/reports\/ingest$/.test(reportsUrl || '')) throw new Error('Reporting upload URL must be configured');
   if (next.CONNECT_REPORTS_URL && next.CONNECT_REPORTS_URL !== reportsUrl) throw new Error('Engine upload destination does not match');
   next.MEWS_CLIENT_TOKEN = clientToken;
-  next.MEWS_BASE_URL = integration.baseUrl;
+  next.MEWS_BASE_URL = baseUrl;
   next.MEWS_ACCESS_TOKENS[engineHotelId] = accessToken;
   next.CONNECT_REPORTS_URL = reportsUrl;
   // Recover the same token after a crash between Secret Manager and the DB commit.

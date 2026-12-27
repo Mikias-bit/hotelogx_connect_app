@@ -89,6 +89,7 @@ export function useRealtimeSync(hotelId: string = "hotel-mercier") {
       es.addEventListener('reports:updated', () => {
         const currentToken = localStorage.getItem('token');
         if (currentToken !== token) return;
+        window.dispatchEvent(new Event('hotelogx:occupancy-updated'));
         window.dispatchEvent(new Event('hotelogx:operations-updated'));
         void api.getTasks().then(rows => {
           if (isMounted && rows && localStorage.getItem('token') === currentToken) store.setState(s => ({ ...s, tasks: rows }));

@@ -5,7 +5,8 @@ import { operationsRouter } from '../modules/reports/operationsRoutes.js';
 import { createHousekeepingOperations } from '../modules/reports/housekeepingOperations.js';
 import { WhatsAppMessagingService } from '../modules/whatsapp/WhatsAppMessagingService.js';
 import { encryptToken } from '../utils/tokenCrypto.js';
-import { hotelTime, planToken } from '../modules/reports/housekeepingPlan.js';
+import { hotelTime, planToken, reconcileHousekeeping } from '../modules/reports/housekeepingPlan.js';
+import { assertCurrentSource } from '../modules/reports/reportOperations.js';
 import { saveHousekeepingChange } from '../modules/reports/housekeepingChanges.js';
 
 test('plan access times use hotel timezone and reject DST gaps and ambiguity', () => {
@@ -16,6 +17,16 @@ test('plan access times use hotel timezone and reject DST gaps and ambiguity', (
   assert.throws(() => hotelTime('2026-10-30', '25:00', 'Europe/Amsterdam'), /valid hotel-local/);
   assert.equal(hotelTime('2026-10-30', '', 'Europe/Amsterdam'), null);
   assert.notEqual(planToken({ contentHash: 'source', planVersion: 1 }), planToken({ contentHash: 'source', planVersion: 2 }));
+});
+
+test('roomless report work is held for review and cannot be dispatched', async () => {
+  const created = [];
+  const tx = { reportTask: { findMany: async () => [], create: async ({ data }) => created.push(data), updateMany: async () => {} } };
+  const report = { kind: 'housekeeping', reportDate: '2026-12-26', generatedAt: '2026-12-26T04:00:00Z', rows: [{ itemKey: 'missing-room', contentHash: 'content', room: '', task: 'departure_clean_required' }] };
+  await reconcileHousekeeping(tx, report, [], 'hotel-a');
+  assert.equal(created.length, 1);
+  assert.equal(created[0].sourceReviewRequired, true);
+  await assert.rejects(assertCurrentSource({}, 'hotel-a', [{ ...created[0], sourceReviewRequired: false }], report.reportDate), /missing room/);
 });
 
 test('plan changes deny unauthorized roles before database access', async () => {

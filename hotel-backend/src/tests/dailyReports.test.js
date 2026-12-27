@@ -39,6 +39,31 @@ test('dates, duplicate identities and decimal amounts are validated', () => {
   const [row] = normalizeRows('departure_bills', [{ ...bill, amount: '-123.4500', reason: 'overpayment' }]);
   assert.equal(row.amount, '-123.4500'); assert.equal(row.reason, 'overpayment');
 });
+test('housekeeping distinguishes resources sharing a room label and keeps identity across renames', () => {
+  const first = { room: 'Shared label', raw_room_id: 'resource-a', task: 'stayover_clean' };
+  const second = { ...first, raw_room_id: 'resource-b' };
+  const rows = normalizeRows('housekeeping', [first, second]);
+  assert.notEqual(rows[0].itemKey, rows[1].itemKey);
+  assert.equal(rows[0].roomId, 'resource-a');
+  const [renamed] = normalizeRows('housekeeping', [{ ...first, room: 'New label' }]);
+  assert.equal(renamed.itemKey, rows[0].itemKey);
+  assert.notEqual(renamed.contentHash, rows[0].contentHash);
+  assert.throws(() => normalizeRows('housekeeping', [first, first]), /Duplicate/);
+  const [legacy] = normalizeRows('housekeeping', [{ room: '101', task: 'stayover_clean' }]);
+  assert.equal(legacy.itemKey, hash(['housekeeping', '101', 'stayover_clean']));
+});
+
+test('roomless housekeeping entries retain a reviewable identity without exposing guest names', () => {
+  const raw = { task: 'departure_clean_required', room: '', raw_room_id: '', guest_name: 'Example guest', checkout_time: '2026-01-01T10:00:00Z' };
+  const [row] = normalizeRows('housekeeping', [raw]);
+  assert.equal(row.room, '');
+  assert.match(row.comment, /Room missing in Mews/);
+  assert.ok(!JSON.stringify(row).includes(raw.guest_name));
+  assert.equal(normalizeRows('housekeeping', [raw])[0].itemKey, row.itemKey);
+  assert.throws(() => normalizeRows('housekeeping', [raw, raw]), /Duplicate/);
+  assert.throws(() => normalizeRows('housekeeping', [{ task: raw.task }]), /reference/);
+});
+
 test('VIP extra guest names and housekeeping room moves use actual engine fields', () => {
   const [vip] = normalizeRows('vip', [{ confirmation_no: 'r1', vip_type: 'long_stay', additional_guest_names: ['Guest B'], benefits: ['welcome card'] }]);
   assert.equal(vip.additionalGuests, 'Guest B'); assert.equal(vip.benefits, 'welcome card');

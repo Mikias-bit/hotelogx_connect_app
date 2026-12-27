@@ -7,6 +7,7 @@ import { authenticate } from '../../middlewares/auth.js';
 import { successResponse, errorResponse } from '../../utils/response.js';
 import { allowedKinds, hash, ingestReports, readReports, reviewItem } from './reportService.js';
 import { realtimeService } from '../../services/realtimeService.js';
+import { readOccupancy } from './occupancyService.js';
 export function reportRouter({ db = prisma, auth = authenticate, broadcast = (...args) => realtimeService.broadcastToHotel(...args), oidc = new GoogleOidcVerifier(), reconcile = reconcileHotelReporting, env = process.env } = {}) {
   const router = Router();
   const run = fn => async (req, res) => {
@@ -42,6 +43,10 @@ export function reportRouter({ db = prisma, auth = authenticate, broadcast = (..
     next();
   });
   router.get('/', run(async (req, res) => successResponse(res, await readReports(db, req.user, req.query.date))));
+  router.get('/occupancy', run(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return successResponse(res, await readOccupancy(db, req.user));
+  }));
   router.patch('/review', run(async (req, res) => {
     const review = await reviewItem(db, req.user, req.body);
     broadcast(req.user.hotelId, 'reports:updated', { refresh: true });
