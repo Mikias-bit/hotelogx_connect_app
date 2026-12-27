@@ -316,6 +316,9 @@ export interface WaButton {
 }
 
 export interface WaMessage {
+  deliveryStatus?: string;
+  deliveryError?: string | null;
+  authorId?: string | null;
   id: string;
   from: "hotelogx" | "staff";
   body: string;
@@ -325,6 +328,9 @@ export interface WaMessage {
 }
 
 export interface WaThread {
+  canReply?: boolean;
+  replyUnavailableReason?: string;
+  activeWorker?: boolean;
   id: string;
   contact: string;
   role: string;

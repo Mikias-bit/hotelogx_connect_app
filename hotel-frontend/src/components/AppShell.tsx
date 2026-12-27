@@ -82,6 +82,7 @@ export function AppShell({
 }) {
   const session = useSession();
   const user = useCurrentUser();
+  const showOperationsDrawer = !!user && ["manager", "front-office"].includes(user.role);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const escalations = useApp(selectors.escalations).length;
@@ -189,7 +190,7 @@ export function AppShell({
           {conversationPage && <button type="button" aria-label={compactNav ? 'Expand navigation' : 'Collapse navigation'} title={compactNav ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!compactNav} onClick={() => setExpandedNav(!expandedNav)} className="mt-4 flex items-center justify-center gap-2 rounded-lg p-2 text-sm text-ink-3 hover:bg-paper-2"><Menu className="size-4" />{!compactNav && 'Collapse menu'}</button>}
           <div className="mt-7 min-h-0 flex-1 overflow-y-auto">{navList}</div>
 
-          <div className="space-y-2">
+          {showOperationsDrawer && <div className="space-y-2">
             <button
               onClick={() => setDrawer("whatsapp")}
               title="WhatsApp ops layer"
@@ -203,7 +204,7 @@ export function AppShell({
               <Sparkles className="mt-px size-3 shrink-0 text-ai" />
               The AI is watching every channel. You only see what needs you.
             </p>
-          </div>
+          </div>}
         </aside>
 
         {/* main */}
@@ -227,7 +228,8 @@ export function AppShell({
                 {roleLabel[user.role]}
               </Badge>
 
-              <button
+              {showOperationsDrawer && <button
+                aria-label="Open activity and staff WhatsApp"
                 onClick={() => setDrawer("activity")}
                 className="relative inline-flex size-9 items-center justify-center rounded-full border border-line bg-surface text-ink-3 transition-colors hover:text-ink"
               >
@@ -237,7 +239,7 @@ export function AppShell({
                     {escalations}
                   </span>
                 )}
-              </button>
+              </button>}
 
               <div className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pr-1 pl-1.5">
                 <Avatar initials={user.initials} size={26} />
@@ -277,7 +279,7 @@ export function AppShell({
               </button>
             </div>
             {navList}
-            <button
+            {showOperationsDrawer && <button
               onClick={() => {
                 setMobileNav(false);
                 setDrawer("whatsapp");
@@ -286,13 +288,13 @@ export function AppShell({
             >
               <MessageSquare className="size-3.5 text-wa" />
               WhatsApp ops layer
-            </button>
+            </button>}
           </div>
         </div>
       )}
 
       {/* right drawer */}
-      {drawer && (
+      {showOperationsDrawer && drawer && (
         <div className="fixed inset-0 z-50">
           <button className="absolute inset-0 bg-ink/20" onClick={() => setDrawer(null)} aria-label="Close panel" />
           <aside className="slide-in-right absolute inset-y-0 right-0 flex w-[min(420px,100vw)] flex-col border-l border-line bg-surface">

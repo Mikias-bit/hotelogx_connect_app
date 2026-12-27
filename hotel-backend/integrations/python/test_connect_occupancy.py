@@ -33,13 +33,28 @@ class CountsTest(unittest.TestCase):
         self.assertEqual(count(rows, "inHouse"), 0)
 
     def test_dedup_long_stays_and_non_stay_categories(self):
-        stay = reservation("long", "Started", ScheduledEndUtc="2026-10-01T10:00:00Z")
+        stay = reservation("long", "Started", ScheduledStartUtc="2026-10-01T14:00:00Z", ScheduledEndUtc="2027-01-01T10:00:00Z")
         self.assertEqual(count([stay, stay], "inHouse"), 1)
         self.assertEqual(count([stay], "departures"), 0)
         self.assertEqual(count([reservation("parking", ServiceId="parking")], "arrivals"), 0)
         self.assertEqual(count([reservation("parking", RequestedResourceCategoryId="parking")], "arrivals"), 0)
         with self.assertRaises(ValueError):
             count([reservation("other", EnterpriseId="other")], "arrivals")
+
+    def test_in_house_excludes_historical_and_future_stays_but_keeps_todays_late_checkout(self):
+        old = reservation("old", "Started", ScheduledStartUtc="2026-10-01T14:00:00Z", ScheduledEndUtc="2026-10-02T10:00:00Z")
+        future = reservation("future", "Started", ScheduledStartUtc="2026-12-28T14:00:00Z", ScheduledEndUtc="2026-12-30T10:00:00Z")
+        due = reservation("today", "Started", ScheduledStartUtc="2026-12-25T14:00:00Z")
+        self.assertEqual(count([old, future, due], "inHouse"), 1)
+        due["ActualEndUtc"] = "2026-12-27T15:00:00Z"
+        self.assertEqual(count([old, future, due], "inHouse"), 0)
+
+    def test_in_house_uses_hotel_midnight_and_actual_early_checkin(self):
+        overnight = reservation("overnight", "Started", ScheduledStartUtc="2026-12-25T14:00:00Z", ScheduledEndUtc="2026-12-26T23:30:00Z")
+        early = reservation("early", "Started", ScheduledStartUtc="2026-12-28T14:00:00Z", ActualStartUtc="2026-12-27T20:00:00Z", ScheduledEndUtc="2026-12-30T10:00:00Z")
+        self.assertEqual(count([overnight, early], "inHouse"), 2)
+        with self.assertRaises(ValueError):
+            count([reservation("invalid", "Started", ScheduledEndUtc=None)], "inHouse")
 
     def test_local_day_dst_and_actual_timestamps(self):
         _, window = day_window(datetime(2026, 3, 29, 12, tzinfo=timezone.utc), CONFIG["timezone"])
@@ -62,7 +77,7 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await fetch_all(Broken(), "endpoint", "Reservations", {})
 
-    async def test_collection_scopes_queries_and_retains_all_checked_in_stays(self):
+    async def test_collection_scopes_queries_and_filters_checked_in_stays_to_today(self):
         calls = []
         class Client:
             async def post(self, endpoint, payload):
@@ -72,7 +87,7 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
                 if endpoint == "resourceCategories/getAll":
                     assert payload["ServiceIds"] == ["stay"]
                     return {"ResourceCategories": [{"Id": "room", "ServiceId": "stay", "EnterpriseId": "enterprise", "Type": "Room", "IsActive": True}]}
-                return {"Reservations": [reservation("a"), reservation("b", "Started")]}
+                return {"Reservations": [reservation("a"), reservation("b", "Started"), reservation("historical", "Started", ScheduledEndUtc="2020-01-01T10:00:00Z")]}
         self.assertEqual(await collect_counts(Client(), CONFIG, NOW), {"arrivals": 1, "departures": 1, "inHouse": 1})
         self.assertEqual(calls[-1][1]["States"], ["Started"])
         self.assertNotIn("CollidingUtc", calls[-1][1])

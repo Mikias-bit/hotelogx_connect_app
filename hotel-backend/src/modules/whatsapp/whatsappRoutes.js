@@ -13,7 +13,7 @@ const router = Router();
 router.get('/webhook', verifyWebhook);
 router.post('/webhook', handleWebhook);
 router.get('/threads', authenticate, getThreads);
-router.post('/threads/:id/reply', authenticate, requireWhatsAppManager, replyToWhatsAppThread);
+router.post('/threads/:id/reply', authenticate, replyToWhatsAppThread);
 router.post('/action', authenticate, handleAction);
 router.get('/status', authenticate, requireWhatsAppManager, getWhatsAppStatusController);
 router.post('/disconnect', authenticate, requireWhatsAppManager, disconnectWhatsAppController);

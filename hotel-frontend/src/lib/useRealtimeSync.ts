@@ -70,6 +70,8 @@ export function useRealtimeSync(hotelId: string = "hotel-mercier") {
       });
 
       es.addEventListener("whatsapp:updated", () => {
+        if (localStorage.getItem("token") !== token) return;
+        window.dispatchEvent(new Event("hotelogx:whatsapp-updated"));
         const currentToken = localStorage.getItem('token');
         void api.getWaThreads().then(rows => {
           if (isMounted && rows && localStorage.getItem('token') === currentToken) store.setState(s => ({ ...s, waThreads: rows }));

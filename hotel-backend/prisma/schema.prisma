@@ -541,6 +541,7 @@ model WaThread {
   phone      String
   role       String
   department String
+  lastInboundAt DateTime?
   messages   WaMessage[]
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @default(now()) @updatedAt
@@ -557,11 +558,16 @@ model WaMessage {
   at        String
   buttons   String   @default("[]")
   chosen    String?
+  providerMessageId String?
+  deliveryStatus String @default("unknown")
+  deliveryError String?
+  authorId String?
   createdAt DateTime @default(now())
   thread    WaThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
   @@index([threadId])
   @@index([hotelId])
+  @@index([hotelId, providerMessageId])
 }
 
 model PmsIntegration {

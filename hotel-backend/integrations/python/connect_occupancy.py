@@ -76,6 +76,19 @@ def count_stays(rows, *, kind, date, zone, enterprise_id, service_ids, category_
                 raise ValueError("Reservation time must include a timezone")
             if parsed.astimezone(ZoneInfo(zone)).date().isoformat() != date:
                 continue
+        else:
+            # A stale Started state must not accumulate historical stays in today's
+            # dashboard. Keep today's late checkouts until Mews records checkout.
+            start = row.get("ActualStartUtc") or row.get("ScheduledStartUtc") or row.get("StartUtc")
+            end = row.get("ScheduledEndUtc") or row.get("EndUtc")
+            start = datetime.fromisoformat((start or "").replace("Z", "+00:00"))
+            end = datetime.fromisoformat((end or "").replace("Z", "+00:00"))
+            if start.tzinfo is None or end.tzinfo is None:
+                raise ValueError("Reservation time must include a timezone")
+            start_date = start.astimezone(ZoneInfo(zone)).date().isoformat()
+            end_date = end.astimezone(ZoneInfo(zone)).date().isoformat()
+            if not start_date <= date <= end_date:
+                continue
         seen.add(row["Id"])
     return len(seen)
 

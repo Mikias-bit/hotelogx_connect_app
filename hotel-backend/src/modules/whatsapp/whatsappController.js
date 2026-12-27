@@ -3,56 +3,24 @@ import { errorResponse, successResponse } from '../../utils/response.js';
 import { realtimeService } from '../../services/realtimeService.js';
 import { processGuestMessageAI, answerGuestInformation } from '../conversations/aiService.js';
 import { whatsappConnections } from './whatsappOAuth.js';
-import { createMetaClient } from './MetaClient.js';
-import { WhatsAppMessagingService } from './WhatsAppMessagingService.js';
+import { staffMessaging, staffConversations } from './staffRuntime.js';
 import { WhatsAppWebhookService, verifyMetaSignature } from './WhatsAppWebhookService.js';
 import { withGmailMailboxLock } from '../email/gmail/runtime.js';
 import { housekeepingOperations } from '../reports/operationsRuntime.js';
 import { maintenanceOperations } from '../maintenance/runtime.js';
 import { createWorkerOperationsHandler } from './workerNavigation.js';
-const messaging = new WhatsAppMessagingService({ db: prisma, request: createMetaClient() });
+const messaging = staffMessaging;
 const webhook = new WhatsAppWebhookService({ db: prisma, withLock: withGmailMailboxLock, automate: processGuestMessageAI,
  answerInformation: answerGuestInformation,
- handleOperations: createWorkerOperationsHandler({ db: prisma, maintenance: maintenanceOperations, housekeeping: housekeepingOperations }),
+ staffConversations,
+ handleOperations: createWorkerOperationsHandler({ db: prisma, maintenance: maintenanceOperations, housekeeping: housekeepingOperations, recordInbound: staffConversations.inbound }),
  send: options => messaging.send(options), broadcast: (...args) => realtimeService.broadcastToHotel(...args) });
 export const sanitizePhoneNumber = phone => String(phone || '').replace(/\D/g, '');
 export const sendMetaWhatsAppMessage = (to, text, buttons = [], hotelId = null, targetType = 'guest') => messaging.send({ to, text, buttons, hotelId, targetType });
 export const sendWhatsAppTemplate = (to, name, languageCode = 'en_US', components = [], hotelId = null) => messaging.send({ to, hotelId, template: { name, language: { code: languageCode }, components } });
 export const getThreads = async (req, res, next) => {
-  try {
-    const hotelId = req.user?.hotelId || req.query?.hotelId;
-    if (!hotelId) {
-      return errorResponse(res, 'Hotel context is required', 400);
-    }
-    const threads = await prisma.waThread.findMany({
-      where: { hotelId },
-      include: {
-        messages: { orderBy: { at: 'asc' } },
-      },
-    }).catch((err) => {
-      console.warn('[WhatsApp Threads Warning]', err.message);
-      return [];
-    });
-
-    const parsed = threads.map((t) => ({
-      ...t,
-      messages: t.messages.map((m) => {
-        let buttons = [];
-        try {
-          buttons = typeof m.buttons === 'string' ? JSON.parse(m.buttons) : (m.buttons || []);
-        } catch {}
-        return {
-          ...m,
-          body: m.text || m.body || '',
-          buttons,
-        };
-      }),
-    }));
-
-    return successResponse(res, parsed, 'WhatsApp threads');
-  } catch (error) {
-    next(error);
-  }
+ try { return successResponse(res, await staffConversations.list(req.user), 'Staff WhatsApp conversations'); }
+ catch (error) { if (error.status) return errorResponse(res, error.message, error.status); next(error); }
 };
 
 /**
@@ -109,15 +77,6 @@ export const disconnectWhatsAppController = async (req, res, next) => {
 };
 
 export const replyToWhatsAppThread = async (req, res, next) => {
- try {
-  const hotelId = req.user.hotelId;
-  const thread = await prisma.waThread.findFirst({ where: { id: req.params.id, hotelId } });
-  if (!thread) return errorResponse(res, 'Thread not found', 404);
-  const text = req.body.message;
-  const result = await messaging.send({ hotelId, targetType: 'internal', to: thread.phone, text });
-  if (!result.success) return errorResponse(res, result.error || 'Meta did not accept the reply', 502);
-  await prisma.waMessage.create({ data: { id: `wa-out-${result.messageId}`, hotelId, threadId: thread.id, from: 'hotelogx', body: text, at: new Date().toISOString() } });
-  realtimeService.broadcastToHotel(hotelId, 'whatsapp:updated', { threadId: thread.id });
-  return successResponse(res, result, 'Meta accepted the reply');
- } catch (error) { next(error); }
+ try { return successResponse(res, await staffConversations.reply(req.user, req.params.id, req.body), 'Reply recorded'); }
+ catch (error) { if (error.status) return errorResponse(res, error.message, error.status); next(error); }
 };

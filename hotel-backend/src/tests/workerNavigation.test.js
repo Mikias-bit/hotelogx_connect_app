@@ -16,6 +16,28 @@ function fixture() {
   return { calls, services, db, handle: createWorkerOperationsHandler({ db, ...services }) };
 }
 
+test('operations history receives the original worker button after department routing', async () => {
+  const f = fixture(), recorded = [];
+  const handle = createWorkerOperationsHandler({ db: f.db, ...f.services, recordInbound: async (...args) => recorded.push(args) });
+  const message = { ...incoming, button: { text: 'View Tasks', payload: workerNavigationIds.housekeeping } };
+  await handle(integration, message);
+  assert.deepEqual(recorded, [[integration, message, 'Housekeeping']]);
+});
+
+test('staff transport records acceptance and does not log guest messages as staff', async () => {
+  const recorded = [];
+  const service = new WhatsAppMessagingService({ db: {}, request: async () => {}, staffLog: {
+    begin: async options => { recorded.push(options); return 'staff-record'; },
+    finish: async (...args) => recorded.push(args),
+  } });
+  service.sendMessage = async () => ({ success: true, messageId: 'provider-id' });
+  const options = { targetType: 'internal', staffDepartment: 'Housekeeping' };
+  await service.send(options);
+  assert.deepEqual(recorded, [options, ['staff-record', { success: true, messageId: 'provider-id' }]]);
+  await service.send({ targetType: 'guest' });
+  assert.equal(recorded.length, 2);
+});
+
 for (const department of Object.keys(workerNavigationIds)) test(`template button opens only ${department}; never becomes an acceptance action`, async () => {
   const f = fixture();
   await f.handle(integration, { ...incoming, button: { text: 'View Tasks', payload: workerNavigationIds[department] } });

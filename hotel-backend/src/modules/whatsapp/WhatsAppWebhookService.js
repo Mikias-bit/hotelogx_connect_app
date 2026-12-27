@@ -8,7 +8,7 @@ export function verifyMetaSignature(rawBody, signature, secret) {
   return timingSafeEqual(expected, Buffer.from(signature.slice(7), 'hex'));
 }
 export class WhatsAppWebhookService {
-  constructor({ db, withLock, automate, send, broadcast, handleOperations, answerInformation }) { Object.assign(this, { db, withLock, automate, send, broadcast, handleOperations, answerInformation }); }
+  constructor({ db, withLock, automate, send, broadcast, handleOperations, answerInformation, staffConversations }) { Object.assign(this, { db, withLock, automate, send, broadcast, handleOperations, answerInformation, staffConversations }); }
   async accept(body) {
     if (body?.object !== 'whatsapp_business_account' || !Array.isArray(body.entry)) throw Object.assign(new Error('Invalid Meta payload'), { status: 400 });
     for (const entry of body.entry) for (const change of [...(entry.changes || [])].sort((a, b) => Number(b.field === 'smb_message_echoes') - Number(a.field === 'smb_message_echoes'))) {
@@ -33,6 +33,7 @@ export class WhatsAppWebhookService {
   }
   async delivery(integration, event) {
     if (!['sent', 'delivered', 'read', 'failed'].includes(event.status) || !event.id) return;
+    if (this.staffConversations) await this.staffConversations.delivery(integration, event);
     const message = await this.db.message.findFirst({ where: { id: `m-wa-${event.id}`, conversation: { guest: { hotelId: integration.hotelId } } } });
     const ranks = { failed: 0, sent: 1, delivered: 2, read: 3 };
     if (message && (event.status === 'failed' ? !['delivered', 'read'].includes(message.deliveryStatus) : !(ranks[message.deliveryStatus] > ranks[event.status]))) {
@@ -43,6 +44,7 @@ export class WhatsAppWebhookService {
   }
   async process(integration, message, name, assertOwned) {
     if (!message.id || !/^\d{8,15}$/.test(message.from || '')) throw new Error('Invalid Meta message');
+    if (this.staffConversations && await this.staffConversations.chat(integration, message)) return;
     if (this.handleOperations && await this.handleOperations(integration, message)) return;
     const id = `${integration.phoneNumberId}:${message.id}`;
     let receipt = await this.db.whatsAppReceipt.upsert({ where: { id }, create: { id, hotelId: integration.hotelId, phoneNumberId: integration.phoneNumberId, sender: message.from }, update: {} });

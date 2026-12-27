@@ -4,7 +4,13 @@ export const workerNavigationIds = {
 };
 
 // Navigation only opens current work. Acceptance and execution still require signed actions.
-export function createWorkerOperationsHandler({ db, housekeeping, maintenance }) {
+export function createWorkerOperationsHandler({ db, housekeeping, maintenance, recordInbound }) {
+  const handle = async (department, integration, incoming, original = incoming) => {
+    const service = department === 'housekeeping' ? housekeeping : maintenance;
+    const handled = await service.handle(integration, incoming);
+    if (handled && recordInbound) await recordInbound(integration, original, department === 'housekeeping' ? 'Housekeeping' : 'Maintenance');
+    return handled;
+  };
   return async (integration, message) => {
     if (!['internal', 'both'].includes(integration.targetType)) return false;
     const payload = message.interactive?.button_reply?.id || message.button?.payload;
@@ -23,10 +29,10 @@ export function createWorkerOperationsHandler({ db, housekeeping, maintenance })
         text: { body: department === 'housekeeping' ? 'HOUSEKEEPING' : department === 'maintenance' ? 'MAINTENANCE' : 'TASKS' },
         workerNavigation: true };
       // Each service verifies the active worker in this hotel using the sender's phone.
-      if (department) return (department === 'housekeeping' ? housekeeping : maintenance).handle(integration, navigation);
-      return await maintenance.handle(integration, navigation) || housekeeping.handle(integration, navigation);
+      if (department) return handle(department, integration, navigation, message);
+      return await handle('maintenance', integration, navigation, message) || handle('housekeeping', integration, navigation, message);
     }
-    return await maintenance.handle(integration, message) || housekeeping.handle(integration, message);
+    return await handle('maintenance', integration, message) || handle('housekeeping', integration, message);
   };
 }
 

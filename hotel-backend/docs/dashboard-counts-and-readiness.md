@@ -5,8 +5,10 @@ not estimates derived from the room list. Counts represent accommodation stays:
 
 - Arrivals: confirmed stays scheduled to arrive today that have not checked in.
 - Departures: checked-in stays scheduled to depart today that have not checked out.
-- In-house (manager): all currently checked-in accommodation stays, including long
-  stays and overdue checkouts.
+- In-house (manager): checked-in accommodation stays whose stay dates include
+  today in the hotel timezone. Long stays and today's late checkouts remain
+  counted until actual checkout; historical stays with departure dates before
+  today and future stays are excluded even if Mews still marks them checked in.
 
 Scheduled times passing do not clear outstanding arrivals/departures. Cancelled,
 optional, checked-out, and non-accommodation reservations are excluded as

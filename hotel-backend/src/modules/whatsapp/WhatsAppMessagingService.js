@@ -2,8 +2,17 @@ import { decryptToken } from '../../utils/tokenCrypto.js';
 import { verifiedConnection } from './MetaClient.js';
 import { assignmentTemplate } from './workerNavigation.js';
 export class WhatsAppMessagingService {
-  constructor({ db, request }) { Object.assign(this, { db, request }); }
-  async send({ hotelId, targetType = 'guest', to, text, buttons = [], template, assignmentDepartment }) {
+  constructor({ db, request, staffLog }) { Object.assign(this, { db, request, staffLog }); }
+  async send(options) {
+    const record = this.staffLog && options.targetType === 'internal' ? await this.staffLog.begin(options) : null;
+    const result = await this.sendMessage(options);
+    if (record) {
+      try { await this.staffLog.finish(record, result); }
+      catch { console.warn('[Staff WhatsApp] Delivery history needs reconciliation'); }
+    }
+    return result;
+  }
+  async sendMessage({ hotelId, targetType = 'guest', to, text, buttons = [], template, assignmentDepartment }) {
     const recipient = String(to || '').replace(/[+\s()-]/g, '');
     if (!hotelId || !/^\d{8,15}$/.test(recipient) || (!template && !text?.trim())) return { success: false, error: 'Hotel, valid international recipient, and message are required' };
     const integration = await this.db.whatsAppIntegration.findFirst({ where: { hotelId, targetType: { in: [targetType, 'both'] }, status: 'connected' } });

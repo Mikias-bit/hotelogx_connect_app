@@ -297,7 +297,7 @@ export const api = {
 
   // WhatsApp Simulator
   getWaThreads: () => request<any[]>('/whatsapp/threads'),
-  replyToWhatsAppThread: (id: string, message: string) => request<any>(`/whatsapp/threads/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ message }) }),
+  replyToWhatsAppThread: (id: string, message: string, requestId: string) => request<{ saved: boolean; deliveryStatus: string; duplicate?: boolean }>(`/whatsapp/threads/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ message, requestId }) }),
   sendWaAction: (data: any) =>
     request('/whatsapp/action', {
       method: 'POST',
