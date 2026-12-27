@@ -480,25 +480,26 @@ function UsersPanel() {
 
         <ul>
           {users.map((u) => (
-            <li key={u.id} className="flex flex-wrap items-center gap-3 border-b border-line-soft px-4 py-3 last:border-b-0">
-              <Avatar initials={u.initials} />
-              <div className="min-w-0 flex-1">
-                <p className="text-[13.5px] font-medium text-ink">{u.name}</p>
-                <p className="tnum font-mono text-[11px] text-ink-4">{u.email}</p>
+            <li key={u.id} className="min-w-0 space-y-3 border-b border-line-soft px-4 py-4 last:border-b-0">
+              <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
+                <Avatar initials={u.initials} />
+                <div className="min-w-0 space-y-1">
+                  <p className="break-words text-[13.5px] font-medium text-ink">{u.name}</p>
+                  <p className="break-words text-[12px] text-ink-2">{u.title}</p>
+                  <p className="tnum break-all font-mono text-[11px] text-ink-4">{u.email}</p>
+                  <p className="text-[11px] text-ink-4">active {u.lastActive}</p>
+                </div>
               </div>
-              <div className="hidden text-right sm:block">
-                <p className="text-[12px] text-ink-2">{u.title}</p>
-                <p className="text-[11px] text-ink-4">active {u.lastActive}</p>
-              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
               {editingUserId === u.id ? (
-                <div className="flex items-center gap-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <select
                     defaultValue={u.role}
                     onChange={async (e) => {
                       await updateStaffRole(u.id, e.target.value as Role);
                       setEditingUserId(null);
                     }}
-                    className="rounded-[6px] border border-pine-400 bg-surface px-2 py-1 text-[12px] outline-none"
+                    className="max-w-full rounded-[6px] border border-pine-400 bg-surface px-2 py-1 text-[12px] outline-none"
                   >
                     {(Object.keys(roleLabel) as Role[]).map((r) => (
                       <option key={r} value={r}>
@@ -526,6 +527,15 @@ function UsersPanel() {
                 {editingUserId === u.id ? "Done" : "Change role"}
               </Button>
               <Button size="sm" variant="quiet" onClick={() => { setContact({ id: u.id, title: u.title || '', phone: u.phone || '', whatsapp: !!u.whatsapp }); setContactError(''); }}>Contact details</Button>
+              {u.role !== "manager" && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={Trash2}
+                  onClick={() => deleteStaffUser(u.id)}
+                />
+              )}
+              </div>
               {contact?.id === u.id && <form className="w-full space-y-3 rounded border border-line p-3" onSubmit={async event => {
                 event.preventDefault(); setSavingContact(true); setContactError('');
                 try {
@@ -541,16 +551,8 @@ function UsersPanel() {
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={contact.whatsapp} onChange={event => setContact({ ...contact, whatsapp: event.target.checked })} />Enable staff WhatsApp</label>
                 <p className="text-xs text-ink-3">The manager's WhatsApp contacts include Front Office and department accounts with Manager, Supervisor, Head or Lead in their job title. Workers remain in Assignments.</p>
                 {contactError && <p role="alert" className="text-sm text-red-700">{contactError}</p>}
-                <div className="flex gap-2"><Button type="submit" size="sm" disabled={savingContact}>{savingContact ? 'Saving...' : 'Save contact'}</Button><Button type="button" size="sm" variant="quiet" disabled={savingContact} onClick={() => setContact(null)}>Cancel</Button></div>
+                <div className="flex flex-wrap gap-2"><Button type="submit" size="sm" disabled={savingContact}>{savingContact ? 'Saving...' : 'Save contact'}</Button><Button type="button" size="sm" variant="quiet" disabled={savingContact} onClick={() => setContact(null)}>Cancel</Button></div>
               </form>}
-              {u.role !== "manager" && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={Trash2}
-                  onClick={() => deleteStaffUser(u.id)}
-                />
-              )}
             </li>
           ))}
         </ul>
