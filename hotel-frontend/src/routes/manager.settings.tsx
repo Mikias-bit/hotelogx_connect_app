@@ -1,5 +1,6 @@
 import { KnowledgeManagement } from '@/components/KnowledgeManagement';
 import { ReportSource } from '@/components/DailyReports';
+import { ReportingRules } from '@/components/ReportingRules';
 import { TechnicalRoutingSettings } from '@/components/TechnicalRouting';
 import { OnboardingWhatsAppStep } from '@/components/OnboardingWhatsAppStep';
 import { ManualMailboxForm } from '@/components/ManualMailboxForm';
@@ -77,6 +78,7 @@ const tabs = [
   { key: "Connections", icon: Link2 },
   { key: "AI Behaviour", icon: Sparkles },
   { key: "Upsell settings", icon: TrendingUp },
+  { key: "Reporting rules", icon: FileText },
   { key: "Subscription & Billing", icon: CreditCard },
 ] as const;
 type Tab = (typeof tabs)[number]["key"];
@@ -124,6 +126,7 @@ function ManagerSettings() {
         {tab === "Knowledge Base" && <KnowledgePanel />}
         {tab === "Connections" && <IntegrationsPanel />}
         {tab === "AI Behaviour" && <AiPanel />}
+        {tab === "Reporting rules" && <ReportingRules />}
         {tab === "Upsell settings" && (
           <div className="space-y-5">
             <UpsellAutomation />

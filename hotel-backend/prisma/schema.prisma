@@ -2,6 +2,31 @@ generator client {
   provider = "prisma-client-js"
 }
 
+model ReportingRules {
+  hotelId String @id
+  engineHotelId String
+  rules Json
+  publishedRules Json
+  version Int @default(1)
+  publishedVersion Int @default(0)
+  status String @default("draft")
+  updatedBy String
+  updatedAt DateTime @updatedAt
+  publishedAt DateTime?
+  @@index([status])
+}
+
+model ReportingRulesHistory {
+  id String @id @default(uuid())
+  hotelId String
+  version Int
+  rules Json
+  actorId String
+  action String
+  createdAt DateTime @default(now())
+  @@unique([hotelId, version])
+}
+
 model PmsBookingConfig {
   hotelId String @id
   enabled Boolean @default(false)

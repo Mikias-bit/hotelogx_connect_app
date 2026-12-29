@@ -8,6 +8,7 @@ import { successResponse, errorResponse } from '../../utils/response.js';
 import { allowedKinds, hash, ingestReports, readReports, reviewItem, validDate, kinds } from './reportService.js';
 import { realtimeService } from '../../services/realtimeService.js';
 import { readOccupancy } from './occupancyService.js';
+import { reportingRulesService } from './reportingRulesRuntime.js';
 export function reportRouter({ db = prisma, auth = authenticate, broadcast = (...args) => realtimeService.broadcastToHotel(...args), oidc = new GoogleOidcVerifier(), reconcile = reconcileHotelReporting, env = process.env } = {}) {
   const router = Router();
   const run = fn => async (req, res) => {
@@ -56,6 +57,13 @@ export function reportRouter({ db = prisma, auth = authenticate, broadcast = (..
     if (!req.user?.hotelId || !allowedKinds(req.user.role).length) return errorResponse(res, 'Daily report access denied', 403);
     next();
   });
+  const rulesManager = (req, res, next) => req.user.role === 'manager' ? next() : errorResponse(res, 'Hotel manager access required', 403);
+  router.get('/rules', rulesManager, run(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return successResponse(res, await reportingRulesService().view(req.user));
+  }));
+  router.put('/rules', rulesManager, run(async (req, res) => successResponse(res, await reportingRulesService().save(req.user, req.body))));
+  router.post('/rules/import', rulesManager, run(async (req, res) => successResponse(res, await reportingRulesService().save(req.user, req.body, true))));
   router.get('/', run(async (req, res) => successResponse(res, await readReports(db, req.user, req.query.date))));
   router.get('/occupancy', run(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

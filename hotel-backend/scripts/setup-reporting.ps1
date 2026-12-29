@@ -43,6 +43,9 @@ Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$ReportsBucket" --mem
 Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$ReportsBucket" --member="serviceAccount:$runnerIdentity" --role=roles/storage.objectUser --condition="expression=resource.name.startsWith('projects/_/buckets/$ReportsBucket/objects/connect-reports/recovery/'),title=report-recovery-state" --format=none
 if ($RulesGcsPrefix) {
   $rulesBucket = ($RulesGcsPrefix -split '/')[2]
+  $rulesObjectPrefix = ($RulesGcsPrefix -replace '^gs://[^/]+/', '').TrimEnd('/') + '/'
+  Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$rulesBucket" --member="serviceAccount:$backendIdentity" --role=roles/storage.objectUser --condition="expression=resource.name.startsWith('projects/_/buckets/$rulesBucket/objects/$rulesObjectPrefix'),title=connect-reporting-rules" --format=none
+  Invoke-Gcloud run services update $BackendService --project=$Project --region=$BackendRegion --update-env-vars="REPORT_RULES_GCS_PREFIX=$RulesGcsPrefix" --quiet
   Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$rulesBucket" --member="serviceAccount:$runnerIdentity" --role=roles/storage.objectViewer --format=none
 }
 

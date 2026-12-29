@@ -2,6 +2,7 @@ import { prisma } from '../../config/database.js';
 import { decryptToken } from '../../utils/tokenCrypto.js';
 import { createEngineSecretStore } from './engineSecret.js';
 import { createEngineProvisioner } from './engineProvisioning.js';
+import { publishPendingReportingRules } from './reportingRulesRuntime.js';
 
 export const automaticReportingEnabled = () => process.env.REPORT_ENGINE_AUTO_PROVISION === 'true';
 let running = false;
@@ -40,5 +41,6 @@ export async function reconcileHotelReporting() {
       prisma.dailyReportSource.findMany({ where: { automatic: true, provisioningStatus: { not: 'disconnected' } }, select: { hotelId: true } }),
     ]);
     for (const hotelId of new Set([...integrations, ...sources].map(row => row.hotelId))) await provisionHotelReporting(hotelId);
+    await publishPendingReportingRules();
   } finally { running = false; }
 }

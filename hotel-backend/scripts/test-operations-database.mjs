@@ -25,7 +25,7 @@ try {
   url.searchParams.set('schema', schema);
   run(['node_modules/prisma/build/index.js', 'migrate', 'deploy']);
   console.log('All migrations applied successfully in disposable test schema.');
-  run(['--test', 'src/tests/reportOperationsDatabase.test.js', 'src/tests/staffConversationsDatabase.test.js']);
+  run(['--test', 'src/tests/reportOperationsDatabase.test.js', 'src/tests/staffConversationsDatabase.test.js', 'src/tests/reportingRulesDatabase.test.js']);
 } finally {
   await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
   await admin.$disconnect();
