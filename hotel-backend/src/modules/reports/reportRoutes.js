@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middlewares/auth.js';
 import { successResponse, errorResponse } from '../../utils/response.js';
-import { allowedKinds, hash, ingestReports, readReports, reviewItem } from './reportService.js';
+import { allowedKinds, hash, ingestReports, readReports, reviewItem, validDate, kinds } from './reportService.js';
 import { realtimeService } from '../../services/realtimeService.js';
 import { readOccupancy } from './occupancyService.js';
 export function reportRouter({ db = prisma, auth = authenticate, broadcast = (...args) => realtimeService.broadcastToHotel(...args), oidc = new GoogleOidcVerifier(), reconcile = reconcileHotelReporting, env = process.env } = {}) {
@@ -26,6 +26,20 @@ export function reportRouter({ db = prisma, auth = authenticate, broadcast = (..
     // No report content is broadcast to roles that cannot access it.
     broadcast(source.hotelId, 'reports:updated', { refresh: true });
     return successResponse(res, result);
+  }));
+  // Engine-only metadata receipt. No guest rows or cross-hotel lookup is exposed.
+  router.get('/receipt', run(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = req.headers.authorization?.match(/^Bearer (hxr_[a-f0-9]{64})$/)?.[1];
+    if (!token) return errorResponse(res, 'Report source authorization required', 401);
+    const source = await db.dailyReportSource.findUnique({ where: { tokenHash: hash(token) } });
+    if (!source?.enabled) return errorResponse(res, 'Invalid report source credential', 401);
+    if (!validDate(req.query.date)) return errorResponse(res, 'A valid report date is required', 400);
+    const reports = await Promise.all(kinds.map(async kind => {
+      const report = await db.dailyReport.findFirst({ where: { hotelId: source.hotelId, kind, reportDate: req.query.date }, orderBy: [{ generatedAt: 'desc' }, { receivedAt: 'desc' }], select: { status: true } });
+      return { kind, status: report?.status || 'missing' };
+    }));
+    return successResponse(res, { engineHotelId: source.engineHotelId, date: req.query.date, reports });
   }));
   router.post('/provision', async (req, res) => {
     try {

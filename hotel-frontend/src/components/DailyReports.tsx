@@ -32,10 +32,24 @@ export function DailyReportSummary() {
     <Link to={`/${user.role}/reports` as any} className="mt-3 inline-block text-sm font-semibold underline">Open daily reports</Link>
   </Card>;
 }
+function ReportHealthNotice({ health }: { health: any }) {
+  if (health?.status !== 'overdue') return null;
+  return <div role="alert" className="rounded-card border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+    <p className="font-semibold">Today's reports need attention</p>
+    <p className="mt-1">Missing or incomplete: {health.missing.map((kind: string) => titles[kind] || kind).join(', ')}. Expected by {health.expectedBy} in the hotel's time zone.</p>
+    <p className="mt-1">Automatic recovery checks every 15 minutes, with longer waits after repeated failures. If this warning persists, ask support to check the reporting job. Previous reports are not today's cleaning plan.</p>
+  </div>;
+}
+export function ManagerReportHealth() {
+  const { data, error } = useReports();
+  if (error) return <p role="alert" className="rounded-card border border-amber-300 p-4 text-sm">Unable to check today's reports. Open Daily reports to retry.</p>;
+  return <ReportHealthNotice health={data?.health} />;
+}
 export function DailyReports() {
   const [date, setDate] = useState(''); const { data, error, loading, load } = useReports(date || undefined);
   const [filter, setFilter] = useState('all'); const user = useCurrentUser();
   return <div className="space-y-5">
+    <ReportHealthNotice health={data?.health} />
     <Card><SectionTitle title="Daily reports" hint="Source history for audit; execution is managed on the dashboard" />
       <div className="flex flex-wrap items-center gap-3"><label>Report date <input aria-label="Report date" type="date" value={date} onChange={e => setDate(e.target.value)} className="rounded border p-2" /></label><Button variant="outline" onClick={() => setDate('')}>Latest available</Button><Button variant="outline" disabled={loading} onClick={() => void load()}>Refresh</Button></div>
       <p className="mt-2 text-sm">Reports are snapshots, not live PMS balances. Checklist updates do not charge, refund, or change a room PMS status.</p>

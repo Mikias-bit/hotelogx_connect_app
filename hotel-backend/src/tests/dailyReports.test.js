@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { hash, normalizeRows, validateEnvelope, ingestReports, readReports, reviewItem } from '../modules/reports/reportService.js';
+import { hash, normalizeRows, validateEnvelope, ingestReports, readReports, reviewItem, reportHealth } from '../modules/reports/reportService.js';
 import { reportRouter } from '../modules/reports/reportRoutes.js';
 const source = { hotelId: 'hotel-a', engineHotelId: 'Mercier0001', enabled: true };
 const bill = { reservation_id: 'r1', confirmation_no: '1234', amount: '123.45', currency: 'EUR', reason: 'unpaid balance', bill_owner_type: 'company' };
@@ -26,6 +26,33 @@ function fixture() {
 }
 test('source credentials cannot import another engine hotel', () => {
   assert.throws(() => validateEnvelope({ ...envelope(), hotel_id: 'other' }, source), /does not match/);
+});
+
+test('report health warns after the hotel-local deadline and clears only for current successful reports', () => {
+  const rows = ['housekeeping', 'vip', 'departure_bills'].map(kind => ({ kind, status: 'complete', reportDate: '2026-12-29' }));
+  const overdue = new Date('2026-12-29T03:30:00Z');
+  assert.equal(reportHealth(rows, 'Europe/Amsterdam', overdue).status, 'complete');
+  rows[0].reportDate = '2026-12-28';
+  assert.equal(reportHealth(rows, 'Europe/Amsterdam', new Date('2026-12-29T03:29:00Z')).status, 'awaiting');
+  assert.deepEqual(reportHealth(rows, 'Europe/Amsterdam', overdue).missing, ['housekeeping']);
+  assert.equal(reportHealth(rows, 'Europe/Amsterdam', overdue).status, 'overdue');
+  rows[0].reportDate = '2026-12-29'; rows[1].latestRunFailed = true;
+  assert.deepEqual(reportHealth(rows, 'Europe/Amsterdam', overdue).missing, ['vip']);
+  assert.equal(reportHealth(rows, 'Asia/Kathmandu', new Date('2026-12-28T22:45:00Z')).status, 'overdue');
+});
+
+test('room moves distinguish reservations and resource pairs while preserving genuine duplicate rejection', () => {
+  for (const task of ['room_move', 'extension_with_room_change']) {
+    const first = { task, old_room: 'Shared room', new_room: 'Destination', old_raw_room_id: 'old-a', new_raw_room_id: 'new-a', confirmation_no: 'booking-a' };
+    const second = { ...first, old_raw_room_id: 'old-b', new_raw_room_id: 'new-b', confirmation_no: 'booking-b' };
+    const rows = normalizeRows('housekeeping', [first, second]);
+    assert.notEqual(rows[0].itemKey, rows[1].itemKey);
+    assert.notEqual(rows[0].itemKey, normalizeRows('housekeeping', [{ ...first, confirmation_no: 'booking-c' }])[0].itemKey);
+    assert.equal(rows[0].itemKey, normalizeRows('housekeeping', [{ ...first, old_room: 'Renamed', new_room: 'Renamed destination' }])[0].itemKey);
+    assert.throws(() => normalizeRows('housekeeping', [first, { ...first, guest_name: 'Different display name' }]), /Duplicate/);
+    const legacy = { task, old_room: '101', new_room: '102' };
+    assert.equal(normalizeRows('housekeeping', [legacy, { ...legacy, new_room: '103' }]).length, 2);
+  }
 });
 test('failed snapshots cannot smuggle rows or become all-clear', () => {
   const body = envelope(); body.reports[0].status = 'failed';
@@ -113,6 +140,13 @@ test('HTTP ingestion requires the scoped source token and ignores caller-supplie
     assert.equal((await fetch(url + '/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(envelope()) })).status, 401);
     const accepted = await fetch(url + '/ingest', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...envelope(), hotelId: 'hotel-b' }) });
     assert.equal(accepted.status, 200); assert.equal(f.records[0].hotelId, 'hotel-a');
+    assert.equal((await fetch(url + '/receipt?date=2026-01-01')).status, 401);
+    assert.equal((await fetch(url + '/receipt?date=invalid', { headers: { Authorization: `Bearer ${token}` } })).status, 400);
+    const receipt = await (await fetch(url + '/receipt?date=2026-01-01&hotelId=hotel-b', { headers: { Authorization: `Bearer ${token}` } })).json();
+    assert.equal(receipt.data.engineHotelId, source.engineHotelId);
+    assert.deepEqual(receipt.data.reports, [{ kind: 'housekeeping', status: 'missing' }, { kind: 'vip', status: 'missing' }, { kind: 'departure_bills', status: 'complete' }]);
+    assert.equal(JSON.stringify(receipt).includes('123.45'), false, 'receipt never exposes report rows');
+    assert.equal(JSON.stringify(receipt).includes('guest'), false);
     const denied = await fetch(url + '/source'); assert.equal(denied.status, 403);
     const visible = await (await fetch(url)).json(); assert.deepEqual(visible.data.reports.map(r => r.kind), ['housekeeping']);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

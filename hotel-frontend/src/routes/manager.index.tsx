@@ -1,4 +1,5 @@
 import { useOccupancy } from '@/lib/useOccupancy';
+import { ManagerReportHealth } from '@/components/DailyReports';
 import { GuestEscalationCount } from '@/components/GuestHandoffs';
 import { useReadiness } from '@/lib/useReadiness';
 import { OperationalDetails } from '@/components/OperationalDetails';
@@ -182,6 +183,7 @@ function ManagerDashboard() {
   return (
     <AppShell title={dayPeriod ? `${dayPeriod[0].toUpperCase()}${dayPeriod.slice(1)} operational briefing` : 'Operational briefing'}>
       <div className="space-y-6">
+        <ManagerReportHealth />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <Eyebrow>{dashboardGreeting}, {user?.name.split(" ")[0]}</Eyebrow>

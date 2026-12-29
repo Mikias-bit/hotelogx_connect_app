@@ -63,12 +63,46 @@ accounting workflows. Onboarding must not enable those workflows implicitly.
 
 The script injects `hotelogx_secrets:latest` into each fresh reporting execution as
 `MEWS_CREDENTIALS`; the runner discovers enabled hotels from `CONNECT_REPORTS_HOTELS`.
-There is no fixed HOTEL_IDS list to maintain. A scheduler ticks every 15 minutes; the
-runner selects only hotels whose local time is between 04:00 and 04:14. This supports
-half-hour and quarter-hour timezone offsets. Successful delivery updates Neon through
+There is no fixed HOTEL_IDS list to maintain. A scheduler ticks every 15 minutes.
+With `CONNECT_REPORTS_RECOVERY=true`, each enabled hotel is checked from 04:00 until
+the end of its local day, including half-hour and quarter-hour timezones. This catches
+up after a missed morning execution. Successful delivery updates Neon through
 `/api/reports/ingest`, then the dashboards. Failed reports preserve the last good data.
-A scheduler/job outage covering that window needs an operator replay or manual run;
-it does not silently report successful generation.
+
+Recovery checks the token-scoped `/api/reports/receipt?date=YYYY-MM-DD` endpoint first.
+It returns only delivery status for that token's hotel, never report rows. A completed
+report is skipped, including reports uploaded manually or before recovery deployment.
+Housekeeping, VIP and departure balances are generated and delivered separately, so a
+malformed report cannot block the other two. Generation failures never become empty
+successful reports. Only missing report kinds are regenerated.
+
+Before sending, the exact envelope and run ID are saved in GCS recovery state and an
+immutable report archive. Upload retries reuse that envelope; the backend's existing
+run uniqueness/checksum checks make replay idempotent. Transient failures back off
+15, 30 and then 60 minutes. HTTP 4xx rejections other than 429 retry every six hours,
+allowing a corrected backend or credential to recover without hammering the endpoint.
+The publisher also retains its short network/429/5xx retries within an attempt.
+
+Recovery state lives at `connect-reports/recovery/<engineHotelId>/<date>.json` in the
+private reports bucket. GCS generation preconditions provide a distributed lease and
+prevent stale workers overwriting a newer attempt. The lease lasts 65 minutes; keep
+the Cloud Run reporting job timeout at **60 minutes or less**. The report runner needs
+read access to `connect-reports/` and object read/write access only to the recovery
+prefix in addition to its existing archive-create permission. `setup-reporting.ps1`
+configures those conditional grants. Do not make the bucket public.
+
+Unresolved errors produce structured `report_recovery` error logs with hotel, date,
+report kind, a safe reason code and next attempt time; no guest rows or credentials.
+The manager dashboard and current Daily reports view warn after 04:30 hotel time when
+reports are missing, stale or failed. The warning clears on successful delivery and
+also detects a scheduler outage without relying on the runner to report its failure.
+These are dashboard alerts, not email or WhatsApp messages. The frontend must be
+deployed to display them. A whole-day outage is not backdated into today's workflow:
+the next day gets a new daily report; historical archives remain available for audit.
+
+Deploy the backend receipt endpoint before enabling recovery on the reporting job.
+Install `connect_recovery.py`, `connect_nightly.py` and `report_publisher.py` together
+in the engine. The standalone email/bucket workflow and occupancy job remain separate.
 
 The runner invokes only housekeeping, VIP and departure-balance report generation,
 with PMS writes disabled, and never executes the generated email or accounting actions.

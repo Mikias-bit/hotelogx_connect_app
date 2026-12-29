@@ -38,6 +38,9 @@ foreach ($role in @('roles/secretmanager.secretAccessor', 'roles/secretmanager.s
 }
 Invoke-Gcloud secrets add-iam-policy-binding hotelogx_secrets --project=$Project --member="serviceAccount:$runnerIdentity" --role=roles/secretmanager.secretAccessor --format=none
 Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$ReportsBucket" --member="serviceAccount:$runnerIdentity" --role=roles/storage.objectCreator --format=none
+# Recovery may read archived runs, and update only its own state/lease prefix.
+Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$ReportsBucket" --member="serviceAccount:$runnerIdentity" --role=roles/storage.objectViewer --condition="expression=resource.name.startsWith('projects/_/buckets/$ReportsBucket/objects/connect-reports/'),title=report-archive-read" --format=none
+Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$ReportsBucket" --member="serviceAccount:$runnerIdentity" --role=roles/storage.objectUser --condition="expression=resource.name.startsWith('projects/_/buckets/$ReportsBucket/objects/connect-reports/recovery/'),title=report-recovery-state" --format=none
 if ($RulesGcsPrefix) {
   $rulesBucket = ($RulesGcsPrefix -split '/')[2]
   Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$rulesBucket" --member="serviceAccount:$runnerIdentity" --role=roles/storage.objectViewer --format=none
@@ -46,7 +49,7 @@ if ($RulesGcsPrefix) {
 # Deploy the new backend code and its Prisma migration BEFORE running this setup.
 $workerUrl = $ReportsUrl -replace '/ingest$', '/provision'
 Invoke-Gcloud run services update $BackendService --project=$Project --region=$BackendRegion --update-env-vars="REPORT_ENGINE_AUTO_PROVISION=true,REPORT_ENGINE_PROJECT_ID=$Project,REPORT_ENGINE_SECRET_NAME=hotelogx_secrets,CONNECT_REPORTS_URL=$ReportsUrl,REPORT_ENGINE_WORKER_AUDIENCE=$workerUrl,REPORT_ENGINE_WORKER_SERVICE_ACCOUNT=$schedulerIdentity" --quiet
-Invoke-Gcloud run jobs deploy hotelogx-connect-reports --project=$Project --region=$EngineRegion --image=$EngineImage --service-account=$runnerIdentity --command=python '--args=-m,services.connect_nightly' --update-secrets=MEWS_CREDENTIALS=hotelogx_secrets:latest --update-env-vars="CONNECT_REPORTS_SCHEDULED=true,MEWS_WRITE_ENABLED=false,REPORTS_GCS_BUCKET=$ReportsBucket" --task-timeout=3600s --max-retries=0 --tasks=1 --parallelism=1 --quiet
+Invoke-Gcloud run jobs deploy hotelogx-connect-reports --project=$Project --region=$EngineRegion --image=$EngineImage --service-account=$runnerIdentity --command=python '--args=-m,services.connect_nightly' --update-secrets=MEWS_CREDENTIALS=hotelogx_secrets:latest --update-env-vars="CONNECT_REPORTS_SCHEDULED=true,CONNECT_REPORTS_RECOVERY=true,MEWS_WRITE_ENABLED=false,REPORTS_GCS_BUCKET=$ReportsBucket" --task-timeout=3600s --max-retries=0 --tasks=1 --parallelism=1 --quiet
 if ($RulesGcsPrefix) {
   Invoke-Gcloud run jobs update hotelogx-connect-reports --project=$Project --region=$EngineRegion --update-env-vars="CONNECT_REPORTS_RULES_GCS_PREFIX=$RulesGcsPrefix" --quiet
 }
@@ -63,4 +66,4 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect reporting scheduler.' }
 $reportAction = if ($existing) { 'update' } else { 'create' }
 $runUrl = "https://run.googleapis.com/v2/projects/$Project/locations/$EngineRegion/jobs/hotelogx-connect-reports:run"
 Invoke-Gcloud scheduler jobs $reportAction http hotelogx-connect-reports --project=$Project --location=$EngineRegion --schedule='*/15 * * * *' --time-zone=Etc/UTC --uri=$runUrl --http-method=POST --oauth-service-account-email=$schedulerIdentity --oauth-token-scope=https://www.googleapis.com/auth/cloud-platform
-Write-Output 'Automatic reporting configured. Each hotel is selected at 04:00 in its local timezone.'
+Write-Output 'Automatic reporting configured. Each hotel is checked from 04:00 local time; missing reports retry throughout the day.'

@@ -2,6 +2,14 @@ import { createHash } from 'node:crypto';
 export const kinds = ['housekeeping', 'vip', 'departure_bills'];
 export const hash = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
 export const allowedKinds = role => ['manager', 'front-office'].includes(role) ? kinds : role === 'housekeeping' ? ['housekeeping'] : [];
+export function reportHealth(reports, timezone, now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  const today = `${fields.year}-${fields.month}-${fields.day}`;
+  const missing = reports.filter(report => report.status !== 'complete' || report.reportDate !== today || report.latestRunFailed).map(report => report.kind);
+  const overdue = Number(fields.hour) * 60 + Number(fields.minute) >= 270;
+  return { today, status: !missing.length ? 'complete' : overdue ? 'overdue' : 'awaiting', missing, expectedBy: '04:30', timezone };
+}
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 export const validDate = date => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
 const str = (value, max = 2000) => value == null ? '' : String(value).slice(0, max);
@@ -33,6 +41,13 @@ export function normalizeRows(kind, rows) {
       const roomId = str(row.raw_room_id, 160);
       if (roomId) data.roomId = roomId;
       identity = roomId ? ['resource', roomId, task] : [room, task];
+      if (['room_move', 'extension_with_room_change'].includes(task)) {
+        // A room label alone cannot identify a move: multiple reservations or
+        // distinct resources can move from identically named rooms on one day.
+        const from = str(row.old_raw_room_id, 160) || data.oldRoom || roomId || room;
+        const to = str(row.new_raw_room_id, 160) || data.newRoom;
+        identity = ['move', task, from, to, reservation];
+      }
       if (!room) {
         // Legacy engines omit reservation IDs here. Hash the available reference
         // without exposing guest names to housekeeping; ambiguous repeats still fail.
@@ -106,7 +121,7 @@ export async function readReports(db, user, requestedDate) {
       return { ...row, review: review ? { status: changed ? 'pending' : review.status, note: review.note, updatedAt: review.updatedAt, sourceChanged: changed } : { status: 'pending', note: '' } };
     }) });
   }
-  return { today, reports };
+  return { today, reports, health: requestedDate ? null : reportHealth(reports, hotel?.timezone || 'Europe/Amsterdam') };
 }
 export async function reviewItem(db, user, input) {
   if (!allowedKinds(user.role).includes(input.kind)) fail('Report access denied', 403);

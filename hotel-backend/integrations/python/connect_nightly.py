@@ -33,13 +33,15 @@ def registered_hotels(credentials, *, scheduled=False, now=None):
         yield hotel_id, config
 
 
-async def generate_reports(app, target_date):
+async def generate_reports(app, target_date, kinds=None):
     operations = {}
     for kind, method in (
         ("housekeeping", "run_housekeeping_report"),
         ("vip", "run_vip_report"),
         ("departure_bills", "run_departure_bills_check"),
     ):
+        if kinds is not None and kind not in kinds:
+            continue
         try:
             operations[kind] = await getattr(app, method)(target_date)
         except Exception:
@@ -53,9 +55,13 @@ def archive_envelope(envelope):
     bucket = os.environ["REPORTS_GCS_BUCKET"]
     prefix = os.getenv("REPORTS_GCS_PREFIX", "connect-reports").strip("/")
     name = f"{prefix}/{envelope['hotel_id']}/{envelope['run_id']}.json"
-    storage.Client().bucket(bucket).blob(name).upload_from_string(
-        json.dumps(envelope), content_type="application/json"
-    )
+    from google.api_core.exceptions import PreconditionFailed
+    blob = storage.Client().bucket(bucket).blob(name)
+    try:
+        blob.upload_from_string(json.dumps(envelope), content_type="application/json", if_generation_match=0)
+    except PreconditionFailed:
+        if json.loads(blob.download_as_text()) != envelope:
+            raise RuntimeError("Archived run has different content") from None
 
 
 async def run(credentials, *, app_factory, rules_loader=None, archive=archive_envelope, publish=publish_envelope, scheduled=False):
@@ -118,7 +124,12 @@ async def main():
         return load_hotel_rules_from_gcs(f"{prefix.rstrip('/')}/{hotel_id}.json", hotel_id,
             cache_path=f"/tmp/connect_rules_{hotel_id}.json")
 
-    failures = await run(credentials, app_factory=HotelOGX, rules_loader=load_rules, scheduled=os.getenv("CONNECT_REPORTS_SCHEDULED") == "true")
+    if os.getenv("CONNECT_REPORTS_RECOVERY") == "true":
+        from services.connect_recovery import run_recovery
+        failures = await run_recovery(credentials, app_factory=HotelOGX, rules_loader=load_rules,
+                                      scheduled=os.getenv("CONNECT_REPORTS_SCHEDULED") == "true")
+    else:
+        failures = await run(credentials, app_factory=HotelOGX, rules_loader=load_rules, scheduled=os.getenv("CONNECT_REPORTS_SCHEDULED") == "true")
     if failures:
         raise SystemExit("One or more hotels need reporting attention")
 

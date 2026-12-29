@@ -11,6 +11,12 @@ import requests
 
 KINDS = {"housekeeping": "tasks", "vip": "vips", "departure_bills": "bills"}
 
+
+class ReportDeliveryError(RuntimeError):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
 def shared_credentials(env):
     """Cloud Run injects hotelogx_secrets as MEWS_CREDENTIALS (never fetch secrets here)."""
     raw = env.get("MEWS_CREDENTIALS", "")
@@ -125,7 +131,7 @@ def publish_envelope(envelope, *, env=None, post=None, sleep=time.sleep):
                     raise RuntimeError("Connect did not acknowledge the report snapshot; replay the saved snapshot after checking the upload endpoint")
                 return True
             if response.status_code != 429 and response.status_code < 500:
-                raise RuntimeError(f"Connect rejected the report (HTTP {response.status_code}); check hotel mapping and report fields")
+                raise ReportDeliveryError(f"Connect rejected the report (HTTP {response.status_code}); check hotel mapping and report fields", response.status_code)
             if attempt == 2:
                 raise RuntimeError(f"Connect report upload failed (HTTP {response.status_code}); replay the saved snapshot")
         sleep(2 ** attempt)
