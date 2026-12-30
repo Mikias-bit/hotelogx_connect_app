@@ -5,13 +5,17 @@ import { useReadiness, type ReadyRoom } from '@/lib/useReadiness';
 import { useCurrentUser } from '@/lib/session';
 import { api } from '@/lib/api';
 
-export function RoomReadinessPage() {
+export const readinessFilters = ['All', 'Needs cleaning', 'Cleaning', 'Awaiting inspection', 'Inspected', 'Restricted', 'Ready'];
+type ReadinessFilterProps = { filter?: string; onFilterChange?: (filter: string) => void };
+export function RoomReadinessPage(props: ReadinessFilterProps) {
   const user = useCurrentUser();
-  return <ReadinessBoard key={user?.id} />;
+  return <ReadinessBoard key={user?.id} {...props} />;
 }
-function ReadinessBoard() {
+function ReadinessBoard({ filter: selectedFilter, onFilterChange }: ReadinessFilterProps) {
   const { rooms, error, loading, load } = useReadiness(), user = useCurrentUser();
-  const [filter, setFilter] = useState('All'), [search, setSearch] = useState('');
+  const [localFilter, setLocalFilter] = useState('All'), [search, setSearch] = useState('');
+  const filter = selectedFilter ?? localFilter;
+  const setFilter = (value: string) => onFilterChange ? onFilterChange(value) : setLocalFilter(value);
   const [selected, setSelected] = useState<{ room: ReadyRoom; action: string } | null>(null), [note, setNote] = useState('');
   const [restrictions, setRestrictions] = useState({ occupied: false, dnd: false, maintenanceBlocked: false, otherRestriction: '' });
   const [busy, setBusy] = useState(false), [failure, setFailure] = useState(''), [notice, setNotice] = useState('');
@@ -19,10 +23,11 @@ function ReadinessBoard() {
   const labels: Record<string, string> = { cleaned: 'Confirm cleaning finished', needs_cleaning: 'Needs cleaning', inspect: 'Pass inspection and mark ready', inspection_failed: 'Inspection failed', release: 'Approve ready for Front Office', revoke: 'Withdraw release approval', restrictions: 'Update restrictions' };
   const open = (room: ReadyRoom, action: string) => { setSelected({ room, action }); setNote(''); setFailure(''); setRestrictions({ occupied: room.occupied, dnd: room.dnd, maintenanceBlocked: room.maintenanceBlocked, otherRestriction: room.otherRestriction }); };
   const list = rooms.filter(r => (!search || r.number.toLowerCase().includes(search.toLowerCase())) && (filter === 'All' || filter === 'Ready' ? filter === 'All' || r.ready : filter === 'Restricted' ? r.restrictions.length > 0 : r.cleanliness === filter));
-  return <AppShell title="Room readiness" wide><div className="space-y-5">
+  return <AppShell title={user?.role === 'housekeeping' ? 'Rooms & inspections' : 'Room readiness'} wide><div className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="font-display text-[26px]">Room readiness</h1><p className="mt-2 text-sm text-ink-3">{error ? 'Readiness unavailable' : `${rooms.filter(r => r.ready).length} ready for Front Office · ${rooms.filter(r => r.cleanliness === 'Awaiting inspection').length} awaiting inspection`}</p><p className="mt-1 text-sm text-ink-3">Completed cleaning awaits inspection. A passed inspection automatically marks the room Ready for Front Office when no blockers remain. PMS availability is managed separately.</p></div><Button variant="outline" disabled={loading || busy} onClick={() => void load()}>Refresh</Button></div>
     {error && <p role="alert" className="text-red-700">{error} Refresh before taking action.</p>}{notice && <p role="status">{notice}</p>}
-    <div className="flex flex-wrap gap-2"><input aria-label="Find room" className="rounded border p-2 text-sm" placeholder="Find room" value={search} onChange={e => setSearch(e.target.value)} />{['All', 'Needs cleaning', 'Cleaning', 'Awaiting inspection', 'Inspected', 'Restricted', 'Ready'].map(value => <Button size="sm" variant={filter === value ? 'primary' : 'outline'} key={value} onClick={() => setFilter(value)}>{value}</Button>)}</div>
+    {canInspect && <p className="text-sm text-ink-3">Housekeeping supervisors and hotel managers: physically inspect each cleaned room, then choose Pass inspection &amp; mark ready or Inspection failed and record your findings. Rooms with restrictions must be unblocked first.</p>}
+    <div className="flex flex-wrap gap-2"><input aria-label="Find room" className="rounded border p-2 text-sm" placeholder="Find room" value={search} onChange={e => setSearch(e.target.value)} />{readinessFilters.map(value => <Button size="sm" variant={filter === value ? 'primary' : 'outline'} key={value} onClick={() => setFilter(value)}>{value}</Button>)}</div>
     <Card pad={false}><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Room', 'Cleaning / inspection', 'Restrictions', 'Front Office readiness', 'Actions'].map(h => <th className="border-b p-3" key={h}>{h}</th>)}</tr></thead><tbody>{list.map(room => <tr key={room.number}>
       <td className="border-b p-3"><strong>{room.number}</strong>{room.arrivalTime && <p>Arrival {room.arrivalTime}</p>}<p>{room.guestStatus}</p></td>
       <td className="border-b p-3"><Badge tone={room.cleanliness === 'Inspected' ? 'good' : 'attend'}>{room.cleanliness}</Badge>{room.cleaningReason && <p className="mt-1 text-sm text-amber-800">{room.cleaningReason}</p>}{room.inspectedAt && <p className="text-xs">Inspected {new Date(room.inspectedAt).toLocaleString()} · {room.inspectedBy}</p>}<details className="mt-2"><summary>{room.openTasks.length} open housekeeping tasks</summary>{room.openTasks.map(t => <p key={t.id}>{t.title} · {t.status}</p>)}</details></td>

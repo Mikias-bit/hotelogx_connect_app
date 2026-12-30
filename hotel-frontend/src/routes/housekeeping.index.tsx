@@ -9,6 +9,7 @@ import { useApp } from "@/lib/store";
 import { useOperations } from "@/lib/useOperations";
 import type { Task } from "@/lib/types";
 import { useDashboardGreeting } from '@/lib/useDashboardGreeting';
+import { useReadiness } from '@/lib/useReadiness';
 
 export const Route = createFileRoute("/housekeeping/")({
   component: HousekeepingDashboard,
@@ -31,6 +32,9 @@ function HousekeepingDashboard() {
   const tasks = useApp((s) => s.tasks);
   const hotel = useApp((s) => s.hotelProfile);
   const { data, error } = useOperations();
+  const readiness = useReadiness();
+  const awaitingInspection = readiness.rooms.filter(room => room.cleanliness === 'Awaiting inspection');
+  const inspectionCount = readiness.loading || readiness.error ? '\u2014' : awaitingInspection.length;
   const source = data?.sources.find(s => s.kind === 'housekeeping');
   const current = source?.status === 'complete' && !source.stale && !source.latestRunFailed && !error;
   const dailyTasks = !error ? data?.tasks.filter(t => t.department === 'Housekeeping' && (current || t.carryForward)) || [] : [];
@@ -76,6 +80,7 @@ function HousekeepingDashboard() {
   const count = (value: number) => current ? value : '\u2014';
   const hasRoomDetails = current && rooms.some(r => pmsRooms.some(p => p.number === r.number));
   const assignments = () => navigate({ to: '/housekeeping/assignments' });
+  const inspections = () => navigate({ to: '/housekeeping/rooms', search: { filter: 'Awaiting inspection' } });
 
   return (
     <AppShell title="Housekeeping — the floor at a glance">
@@ -90,20 +95,24 @@ function HousekeepingDashboard() {
               Today's cleaning plan and your team's progress. Housekeepers accept and update their tasks on WhatsApp.
             </p>
           </div>
-          <Button variant="outline" icon={ArrowRight} onClick={assignments}>Assignments</Button>
+          <div className="flex flex-wrap gap-2"><Button variant="outline" icon={ArrowRight} onClick={assignments}>Assignments</Button><Button icon={CheckCircle2} onClick={inspections}>Inspect cleaned rooms</Button></div>
         </div>
         {error && <p role="alert" className="text-sm text-attend">Unable to refresh today's housekeeping progress.</p>}
         {!error && source && !current && <p className="text-sm text-ink-3">{source.stale || source.latestRunFailed ? "Today's cleaning plan is not up to date." : "Today's cleaning plan is not available yet."}</p>}
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+        {readiness.error && <p role="alert" className="text-sm text-attend">Inspection counts could not be refreshed. Open Rooms &amp; inspections to retry.</p>}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-4">
           <StatCard label="To clean" value={count(toClean.length)} hint="waiting to start" icon={BedDouble} tone="urgent" delay={0} onClick={assignments} />
           <StatCard label="In progress" value={count(cleaning.length)} hint="being cleaned now" icon={Sparkles} tone="attend" delay={40} onClick={assignments} />
-          <StatCard label="Completed" value={count(cleaned.length)} hint="all planned tasks done" icon={CheckCircle2} tone="good" delay={80} onClick={assignments} />
+          <StatCard label="Cleaning completed" value={count(cleaned.length)} hint="all planned tasks done; inspection separate" icon={CheckCircle2} tone="good" delay={80} onClick={assignments} />
+          <StatCard label="Awaiting inspection" value={inspectionCount} hint={readiness.loading || readiness.error ? 'open the inspection queue' : `${awaitingInspection.filter(room => room.canInspect).length} rooms can be inspected now`} icon={CheckCircle2} tone="attend" delay={100} onClick={inspections} />
           <StatCard label="Late" value={hasRoomDetails && now ? late.length : '\u2014'} hint="past known arrival time" icon={AlarmClock} tone="urgent" emphasis={late.length > 0} delay={120} onClick={assignments} />
           <StatCard label="DND / occupied" value={count(dnd.length)} hint="cannot enter yet" icon={DoorClosed} tone="mute" delay={160} onClick={assignments} />
           <StatCard label="VIP rooms" value={hasRoomDetails ? vip.length : '\u2014'} hint="extra preparation" icon={Crown} tone="pine" delay={200} onClick={() => navigate({ to: "/housekeeping/rooms" })} />
           <StatCard label="Early arrivals" value={hasRoomDetails ? earlyArrivals.length : '\u2014'} hint={`before ${checkIn}`} icon={LogIn} tone="ai" delay={240} onClick={() => navigate({ to: "/housekeeping/rooms" })} />
         </div>
+
+        <p className="text-sm text-ink-3">Cleaning completed → supervisor inspection → Ready for Front Office. Passing inspection updates Front Office automatically when no blockers remain.</p>
 
         <TaskWorkSummary tasks={tasks.filter(task => task.department === 'Housekeeping')} />
 
