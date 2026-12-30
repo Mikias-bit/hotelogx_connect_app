@@ -1,4 +1,5 @@
 import { dateLabel } from '@/lib/timeline';
+import { hotelDay, workDate, workPeriod, workPeriodLabels } from '@/lib/taskPeriods';
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { transferTechnicalTask } from '@/lib/store';
@@ -86,6 +87,8 @@ export function TaskRow({ task, onOpen, showDepartment = true, showGuestFollowUp
             </button>
             <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
             {showDepartment && <Badge tone="mute">{task.department}</Badge>}
+            <Badge tone="mute">{workPeriodLabels[workPeriod(task, hotelDay(timezone || 'Europe/Amsterdam'), timezone || 'Europe/Amsterdam')]}</Badge>
+            {!workDate(task, timezone || 'Europe/Amsterdam') && <span className="text-xs text-ink-3">Date unavailable</span>}
           </div>
           {showGuestFollowUp && !(task.department === 'Front Office' && ['guest_delivery', 'remote_batteries', 'lamp_check', 'tv_help', 'wifi_help'].includes(task.technicalCategory || '')) && (!task.id.startsWith('rt-') || task.department === 'Housekeeping') && <GuestHandoffWork kind={task.id.startsWith('rt-') ? 'report' : 'task'} id={task.id} conversationId={task.conversationId} />}
           {sharedRequest && !done && <p className="mt-1 text-xs text-ink-3">Front Office can help after hours. If not handled, leave open for {task.department}'s next shift. Completing this task updates both departments.</p>}

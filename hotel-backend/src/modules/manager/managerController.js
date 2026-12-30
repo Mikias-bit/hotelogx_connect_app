@@ -1,5 +1,6 @@
 import { upsellPipeline, hotelDate, postedTotals } from '../upsells/upsellReporting.js';
 import { readOperations } from '../reports/reportOperations.js';
+import { summarizeTasks } from '../tasks/taskPeriods.js';
 import { prisma } from '../../config/database.js';
 import { errorResponse, successResponse } from '../../utils/response.js';
 
@@ -36,7 +37,7 @@ export const getBriefing = async (req, res, next) => {
     const [
       hotel,
       rooms,
-      openTasks,
+      regularTasks,
       openIssues,
       conversations,
       upsells,
@@ -44,7 +45,7 @@ export const getBriefing = async (req, res, next) => {
     ] = await Promise.all([
       prisma.hotel.findUnique({ where: { id: hotelId } }).catch(() => null),
       prisma.room.findMany({ where: { hotelId } }),
-      prisma.task.count({ where: { hotelId, status: { not: 'Completed' } } }),
+      prisma.task.findMany({ where: { hotelId }, select: { department: true, status: true, createdAt: true } }),
       prisma.issue.count({ where: { hotelId, status: { not: 'Completed' } } }),
       prisma.conversation.findMany({
         where: { guest: { hotelId } },
@@ -55,6 +56,7 @@ export const getBriefing = async (req, res, next) => {
     ]);
 
     const daily = await readOperations(prisma, req.user);
+    const taskSummary = summarizeTasks([...regularTasks, ...daily.tasks], daily.today, hotel?.timezone || 'Europe/Amsterdam');
     const totalRooms = rooms.length || 0;
     const occupiedRooms = rooms.filter((r) => r.guestStatus !== 'Vacant').length;
     const cleanRooms = rooms.filter((r) => r.status === 'Clean' || r.status === 'Inspected').length;
@@ -101,7 +103,8 @@ export const getBriefing = async (req, res, next) => {
         vipArrivals,
       },
       operations: {
-        openTasks: openTasks + daily.tasks.filter(t => t.status !== 'Completed').length,
+        openTasks: taskSummary.totalOpen,
+        taskSummary,
         openIssues,
         pendingEscalations: escalations.length,
       },

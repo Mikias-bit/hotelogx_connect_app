@@ -7,12 +7,14 @@ import { errorResponse, successResponse } from '../../utils/response.js';
 import { readOperations, updateReportTask } from '../reports/reportOperations.js';
 import { allowedKinds } from '../reports/reportService.js';
 import { realtimeService } from '../../services/realtimeService.js';
+import { taskPeriod, workPeriods } from './taskPeriods.js';
 
 export const getTasks = async (req, res, next) => {
   try {
     const hotelId = req.user?.hotelId;
     if (!hotelId) return errorResponse(res, 'Authentication and hotel context required', 401);
-    const { department, status, source } = req.query;
+    const { department, status, source, workPeriod } = req.query;
+    if (workPeriod && !workPeriods.includes(workPeriod)) return errorResponse(res, 'Invalid work period', 400);
     const where = { hotelId };
 
     if (department) where.department = department;
@@ -29,7 +31,11 @@ export const getTasks = async (req, res, next) => {
       orderBy: { createdAt: 'desc' },
     });
     const operational = allowedKinds(req.user.role).length ? (await readOperations(prisma, req.user)).tasks.filter(t => (!department || t.department === department) && (!status || t.status === status) && (!source || t.source === source)) : [];
-    return successResponse(res, [...operational, ...tasks], 'Tasks list');
+    const hotel = await prisma.hotel.findUnique({ where: { id: hotelId }, select: { timezone: true } });
+    const timezone = hotel?.timezone || 'Europe/Amsterdam';
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const dated = [...operational, ...tasks].map(task => taskPeriod(task, today, timezone));
+    return successResponse(res, dated.filter(task => !workPeriod || task.workPeriod === workPeriod), 'Tasks list');
   } catch (error) {
     next(error);
   }

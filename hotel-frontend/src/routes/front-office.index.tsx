@@ -1,4 +1,5 @@
 import { useOccupancy } from '@/lib/useOccupancy';
+import { TaskWorkSummary } from '@/components/TaskWorkSummary';
 import { GuestEscalationCount } from '@/components/GuestHandoffs';
 import { useReadiness } from '@/lib/useReadiness';
 import { useState } from 'react';
@@ -120,6 +121,8 @@ function FrontOfficeDashboard() {
             onClick={() => navigate({ to: "/front-office/conversations", search: { filter: "escalated" } })}
           />}</GuestEscalationCount>
         </div>
+
+        <TaskWorkSummary tasks={tasks.filter(task => ['Front Office', 'VIP', 'Billing'].includes(task.department))} />
 
         <Briefing
           eyebrow="AI front office brief"

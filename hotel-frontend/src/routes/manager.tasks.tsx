@@ -1,4 +1,6 @@
 import { timestamp } from '@/lib/timeline';
+import { TaskWorkSummary } from '@/components/TaskWorkSummary';
+import { isOpenTask, useTaskPeriods, workPeriodLabels, type WorkPeriod } from '@/lib/taskPeriods';
 import { GuestHandoffList } from '@/components/GuestHandoffs';
 import { HousekeepingPlanButton } from '@/components/HousekeepingPlan';
 import { useMemo, useState } from "react";
@@ -7,12 +9,13 @@ import { ClipboardList, Plus } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TaskComposer } from "@/components/TaskComposer";
 import { TaskRow } from "@/components/TaskRow";
-import { Badge, Button, Card, Empty, Eyebrow, SectionTitle, StatCard } from "@/components/ui";
+import { Badge, Button, Card, Empty, Eyebrow, SectionTitle } from "@/components/ui";
 import { useApp } from "@/lib/store";
 import type { Department, TaskStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/manager/tasks")({
+  validateSearch: (search: Record<string, unknown>): { period?: WorkPeriod } => ({ period: typeof search.period === 'string' && Object.hasOwn(workPeriodLabels, search.period) ? search.period as WorkPeriod : undefined }),
   component: ManagerTasks,
 });
 
@@ -31,6 +34,9 @@ const statuses: (TaskStatus | "Open")[] = ["Open", "New", "Assigned", "In Progre
 
 function ManagerTasks() {
   const tasks = useApp((s) => s.tasks);
+  const { period } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { periodOf } = useTaskPeriods();
   const [department, setDepartment] = useState<Department | "All">("All");
   const [status, setStatus] = useState<TaskStatus | "Open">("Open");
   const [composer, setComposer] = useState(false);
@@ -39,16 +45,14 @@ function ManagerTasks() {
     () =>
       tasks.filter((t) => {
         const byDepartment = department === "All" || t.department === department;
-        const byStatus = status === "Open" ? t.status !== "Completed" : t.status === status;
-        return byDepartment && byStatus;
+        const byStatus = status === "Open" ? isOpenTask(t) : t.status === status;
+        return byDepartment && byStatus && (!period || periodOf(t) === period);
       }).sort((a, b) => timestamp(b.completedAt || b.createdAt) - timestamp(a.completedAt || a.createdAt)),
-    [tasks, department, status],
+    [tasks, department, status, period, periodOf],
   );
 
-  const open = tasks.filter((t) => t.status !== "Completed");
-  const escalated = tasks.filter((t) => t.status === "Escalated");
-  const fromGuests = tasks.filter((t) => t.source === "Guest WhatsApp" || t.source === "Guest Email");
-  const fromAi = tasks.filter((t) => t.source === "AI Detection" || t.source === "PMS event");
+  const scopedTasks = tasks.filter(t => (!period || periodOf(t) === period) && (status === 'Open' ? isOpenTask(t) : t.status === status));
+  const selectPeriod = (value?: WorkPeriod) => { setStatus('Open'); void navigate({ search: { period: value } }); };
 
   return (
     <AppShell title="Tasks across every department" wide>
@@ -58,7 +62,7 @@ function ManagerTasks() {
             <Eyebrow>Tasks</Eyebrow>
             <h1 className="mt-1.5 font-display text-[26px] leading-tight font-medium text-ink">One list across every department</h1>
             <p className="mt-1.5 max-w-2xl text-[13.5px] text-ink-3">
-              Most of these were created by the AI from a guest message. Department updates arrive back from WhatsApp.
+              Daily engine plans and staff or guest requests. Follow-ups holds blockers and scheduled next actions for the same work; it is not an additional task count.
             </p>
           </div>
           <HousekeepingPlanButton />
@@ -67,11 +71,10 @@ function ManagerTasks() {
           </Button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatCard label="Open" value={open.length} hint="not yet completed" tone="attend" delay={0} />
-          <StatCard label="Escalated" value={escalated.length} hint="waiting on a decision" tone="urgent" emphasis={escalated.length > 0} delay={40} />
-          <StatCard label="From guests" value={fromGuests.length} hint="WhatsApp and email" tone="pine" delay={80} />
-          <StatCard label="Created by AI" value={fromAi.length} hint="intent detection and PMS events" tone="ai" delay={120} />
+        <TaskWorkSummary tasks={tasks} onSelect={selectPeriod} />
+        <div className="flex flex-wrap gap-2" aria-label="Work period">
+          <Button size="sm" variant={!period ? 'primary' : 'outline'} onClick={() => selectPeriod()}>All periods</Button>
+          {(Object.keys(workPeriodLabels) as WorkPeriod[]).map(value => <Button key={value} size="sm" variant={period === value ? 'primary' : 'outline'} onClick={() => { selectPeriod(value); if (value === 'history') setStatus('Completed'); }}>{workPeriodLabels[value]}</Button>)}
         </div>
 
         <div className="space-y-2">
@@ -87,7 +90,7 @@ function ManagerTasks() {
               >
                 {d}
                 <span className="tnum ml-1.5 font-mono text-[10.5px] opacity-70">
-                  {d === "All" ? tasks.length : tasks.filter((t) => t.department === d).length}
+                  {d === "All" ? scopedTasks.length : scopedTasks.filter((t) => t.department === d).length}
                 </span>
               </button>
             ))}
@@ -109,6 +112,7 @@ function ManagerTasks() {
         </div>
 
         <GuestHandoffList />
+        <p className="text-sm text-ink-3">{filtered.length} {status.toLowerCase()} tasks · {period ? workPeriodLabels[period] : 'all periods'} · {department}. Department counts use the selected period and status.</p>
         <Card pad={false}>
           {filtered.length === 0 ? (
             <div className="p-4">

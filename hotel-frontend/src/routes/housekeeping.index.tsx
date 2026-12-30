@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { TaskWorkSummary } from '@/components/TaskWorkSummary';
 import { AlarmClock, ArrowRight, BedDouble, CheckCircle2, Crown, DoorClosed, LogIn, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { WhatsAppOps } from "@/components/WhatsAppOps";
@@ -103,6 +104,8 @@ function HousekeepingDashboard() {
           <StatCard label="VIP rooms" value={hasRoomDetails ? vip.length : '\u2014'} hint="extra preparation" icon={Crown} tone="pine" delay={200} onClick={() => navigate({ to: "/housekeeping/rooms" })} />
           <StatCard label="Early arrivals" value={hasRoomDetails ? earlyArrivals.length : '\u2014'} hint={`before ${checkIn}`} icon={LogIn} tone="ai" delay={240} onClick={() => navigate({ to: "/housekeeping/rooms" })} />
         </div>
+
+        <TaskWorkSummary tasks={tasks.filter(task => task.department === 'Housekeeping')} />
 
         <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr] lg:items-start">
           <div className="space-y-4">

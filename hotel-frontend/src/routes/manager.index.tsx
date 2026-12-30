@@ -31,6 +31,7 @@ import { api } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 import { selectors, useApp } from "@/lib/store";
 import { useDashboardGreeting } from '@/lib/useDashboardGreeting';
+import { TaskWorkSummary } from '@/components/TaskWorkSummary';
 
 export const Route = createFileRoute("/manager/")({
   component: ManagerDashboard,
@@ -214,10 +215,12 @@ function ManagerDashboard() {
             delay={160}
             onClick={() => navigate({ to: "/manager/conversations", search: { filter: "escalated" } })}
           />}</GuestEscalationCount>
-          <StatCard label="Open tasks" value={openTasks.length} hint="across 3 departments" icon={ClipboardList} tone="attend" delay={200} onClick={() => navigate({ to: "/manager/tasks" })} />
+          <StatCard label="All open tasks" value={openTasks.length} hint="all departments and work periods" icon={ClipboardList} tone="attend" delay={200} onClick={() => navigate({ to: "/manager/tasks", search: {} })} />
           <StatCard label="Upsell preparation" value={tasks.filter(t => t.upsellOfferId && t.status !== 'Completed').length} hint={`${tasks.filter(t => t.upsellOfferId && t.status === 'Completed').length} completed`} icon={ClipboardList} tone="attend" onClick={() => navigate({ to: '/manager/tasks' })} />
           <StatCard label="Maintenance" value={openIssues.length} hint={`${outOfService} rooms affected`} icon={Wrench} tone="attend" delay={240} />
         </div>
+
+        <TaskWorkSummary tasks={tasks} onSelect={period => navigate({ to: '/manager/tasks', search: { period } })} />
 
         <Briefing
           opening={briefingOpening}

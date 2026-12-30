@@ -25,9 +25,13 @@ test('Neon operational projection, tenant isolation and WhatsApp task lifecycle'
     await ingest([{ reservation_id: 'reservation', amount: '-22.500', currency: 'EUR', reason: 'overpayment' }], 'complete', 'departure_bills');
     let view = await readOperations(db, user);
     assert.equal(view.tasks.length, 5); assert.equal(view.housekeeping.roomCount, 2); assert.deepEqual(view.housekeeping.noCleaningRooms, ['401']);
+    assert.equal(view.taskSummary.totalOpen, 5);
+    assert.equal(view.taskSummary.periods.today, 5);
+    assert(view.tasks.every(task => task.workPeriod === 'today' && task.taskDate === today && task.asOfDate === today));
     assert(view.tasks.find(t => t.department === 'Billing').title.includes('-22.500 EUR'));
     assert(view.tasks.find(t => t.department === 'VIP').detail.includes('welcome card'));
     assert.equal((await readOperations(db, { ...user, hotelId: 'ops-b' })).tasks.length, 0);
+    assert.equal((await readOperations(db, { ...user, hotelId: 'ops-b' })).taskSummary.totalOpen, 0);
     assert((await readOperations(db, { ...user, role: 'housekeeping' })).tasks.every(t => t.department === 'Housekeeping'));
     const worker = await db.housekeepingWorker.create({ data: { hotelId: user.hotelId, name: 'Test Worker', phone: '+31612345678', whatsappEnabled: true } });
     const otherWorker = await db.housekeepingWorker.create({ data: { hotelId: 'ops-b', name: 'Other Worker', phone: '+31612345678', whatsappEnabled: true } });

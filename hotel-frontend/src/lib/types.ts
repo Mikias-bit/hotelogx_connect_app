@@ -159,6 +159,9 @@ export interface Conversation {
 }
 
 export interface Task {
+  taskDate?: string | null;
+  workPeriod?: 'today' | 'carried-forward' | 'unresolved' | 'upcoming' | 'history';
+  asOfDate?: string;
   intentCode?: string;
   intentEntities?: { item?: string; quantity?: number; requested_date?: string | null; requested_time_text?: string | null; requested_timezone?: string };
   technicalCategory?: string;

@@ -1,4 +1,5 @@
 import { assertUnblocked, carryNeedsReview, workBlockers } from '../operations/blockers.js';
+import { taskPeriod, summarizeTasks } from '../tasks/taskPeriods.js';
 import { guestWorkStatusChanged } from '../operations/guestHandoffs.js';
 import { assertNoOpenRepairs } from './housekeepingRepairs.js';
 import { readReports, allowedKinds, hash } from './reportService.js';
@@ -94,7 +95,8 @@ export async function readOperations(db, user) {
   const roomNumbers = [...new Set(housekeeping.map(t => t.room).filter(Boolean))];
   const housekeepingSource = snapshot.reports.find(r => r.kind === 'housekeeping');
   const hotel = await db.hotel.findUnique({ where: { id: user.hotelId }, select: { timezone: true } });
-  return { today: snapshot.today, timezone: hotel?.timezone || 'Europe/Amsterdam', sources: snapshot.reports.map(({ rows, ...metadata }) => metadata), tasks, workers: ['manager', 'housekeeping'].includes(user.role) ? workers : [],
+  const timezone = hotel?.timezone || 'Europe/Amsterdam';
+  return { today: snapshot.today, timezone, taskSummary: summarizeTasks(tasks, snapshot.today, timezone), sources: snapshot.reports.map(({ rows, ...metadata }) => metadata), tasks: tasks.map(task => taskPeriod(task, snapshot.today, timezone)), workers: ['manager', 'housekeeping'].includes(user.role) ? workers : [],
     vips: snapshot.reports.find(r => r.kind === 'vip')?.rows.map(row => ({ ...row, taskId: executionId(user.hotelId, 'vip', snapshot.reports.find(r => r.kind === 'vip').reportDate, row.itemKey) })) || [],
     housekeeping: { tasks: housekeeping, noCleaningRooms: housekeepingSource?.rows.filter(r => r.task === 'stayover_no_cleaning').map(r => r.room) || [],
       roomCount: roomNumbers.length, completed: completed.length, inProgress: housekeeping.filter(t => t.executionStatus === 'In Progress').length,
