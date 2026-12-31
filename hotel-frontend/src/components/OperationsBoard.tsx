@@ -1,4 +1,5 @@
 import { BlockerControls } from './OperationalBlockers';
+import { NoCleaningRooms } from './NoCleaningRooms';
 import { HousekeepingRepair } from './HousekeepingRepair';
 import { useEffect, useRef, useState } from 'react';
 import { HousekeepingPlanEditor } from './HousekeepingPlan';
@@ -43,7 +44,7 @@ function Board({ operations: { data, error, loading, load } }: { operations: Ret
       <Card><SectionTitle title="Housekeeping" hint={source?.reportDate ? `Work date ${source.reportDate}` : 'Awaiting tasks from Hotelogx'} />
         <div className="mb-4 flex flex-wrap gap-x-6 gap-y-2 text-sm"><strong>{data.housekeeping.roomCount} rooms with tasks</strong><span>{data.housekeeping.completed} tasks done</span><span>{data.housekeeping.inProgress} in progress</span><span>{data.housekeeping.unassigned} unassigned</span><span>{data.housekeeping.unaccepted} awaiting acceptance</span><span>{data.housekeeping.problems} problems</span>{data.housekeeping.averageMinutes !== null && <span>Average completed task: {data.housekeeping.averageMinutes} min</span>}</div>
         {data.housekeeping.completedRooms.length > 0 && <p className="mb-3 text-sm text-pine-700">Housekeeping tasks completed: rooms {data.housekeeping.completedRooms.join(', ')}. Front Office can check inspection and PMS release status.</p>}
-        {data.housekeeping.noCleaningRooms.length > 0 && <p className="mb-3 text-sm text-ink-3">No cleaning requested in this snapshot: {data.housekeeping.noCleaningRooms.join(', ')}.</p>}
+        <NoCleaningRooms rooms={data.housekeeping.noCleaningRooms} date={source?.reportDate} stale={source?.stale || source?.latestRunFailed} />
         {canAssign && <>
           <Button variant="outline" disabled={busy} onClick={() => setEditor('new')}>Add housekeeping task</Button>
           <div className="mb-4 flex flex-wrap items-center gap-3"><label className="text-sm"><input type="checkbox" checked={eligible.length > 0 && chosen.length === eligible.length} disabled={!eligible.length || busy} onChange={e => setSelected(e.target.checked ? eligible.map(t => t.id) : [])} /> Select all available</label>

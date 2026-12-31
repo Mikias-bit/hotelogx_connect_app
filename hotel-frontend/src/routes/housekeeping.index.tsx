@@ -84,18 +84,18 @@ function HousekeepingDashboard() {
 
   return (
     <AppShell title="Housekeeping — the floor at a glance">
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
+      <div className="space-y-4">
+        <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="min-w-0">
             <Eyebrow>{dashboardGreeting}, {user?.name.split(" ")[0]}</Eyebrow>
             <h1 className="mt-1.5 font-display text-[27px] leading-tight font-medium text-ink sm:text-[30px]">
               {current ? `${cleaned.length} of ${rooms.length} rooms completed.` : 'Your floor at a glance.'}
             </h1>
-            <p className="mt-1.5 max-w-2xl text-[13.5px] text-ink-3">
-              Today's cleaning plan and your team's progress. Housekeepers accept and update their tasks on WhatsApp.
+            <p className="mt-1.5 text-[13.5px] text-ink-3">
+              Today's cleaning, team progress and room inspections.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2"><Button variant="outline" icon={ArrowRight} onClick={assignments}>Assignments</Button><Button icon={CheckCircle2} onClick={inspections}>Inspect cleaned rooms</Button></div>
+          <div className="flex flex-wrap justify-end gap-2 md:pt-1"><Button size="sm" variant="outline" icon={ArrowRight} onClick={assignments}>Assignments</Button><Button size="sm" icon={CheckCircle2} onClick={inspections}>Inspections</Button></div>
         </div>
         {error && <p role="alert" className="text-sm text-attend">Unable to refresh today's housekeeping progress.</p>}
         {!error && source && !current && <p className="text-sm text-ink-3">{source.stale || source.latestRunFailed ? "Today's cleaning plan is not up to date." : "Today's cleaning plan is not available yet."}</p>}
@@ -222,7 +222,7 @@ function HousekeepingDashboard() {
             </section>
           </div>
 
-          <Card className="lg:sticky lg:top-20 lg:h-[calc(100dvh-8rem)]">
+          <Card className="h-[640px] min-h-[560px] overflow-hidden lg:sticky lg:top-20 lg:min-h-0 lg:h-[calc(100dvh-8rem)] lg:max-h-[800px]">
             <WhatsAppOps department="Housekeeping" />
           </Card>
         </div>

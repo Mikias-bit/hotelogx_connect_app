@@ -44,7 +44,7 @@ function MaintenanceDashboard() {
           const assigned = open.filter(row => row.assignedWorkerId === worker.id);
           return <Card key={worker.id}><div className="flex items-center justify-between gap-2"><p className="text-sm font-medium">{worker.name}</p><Badge tone={assigned.length ? 'attend' : 'mute'}>{assigned.length} open</Badge></div><ul className="mt-3 space-y-2 text-[12.5px] text-ink-3">{assigned.map(row => <li key={`${row.kind}:${row.id}`}>{row.room || 'General'} ? {row.title} ? {row.status}</li>)}</ul>{!assigned.length && <p className="mt-3 text-sm text-ink-3">No open assignments.</p>}</Card>;
         })}</div>{data && !data.workers.length && <Empty title="No technicians registered" hint="Add technicians on the Assignments page." />}</section>
-      </div><Card className="lg:sticky lg:top-20 lg:h-[calc(100dvh-8rem)]"><WhatsAppOps department="Maintenance" /></Card></div>
+      </div><Card className="h-[640px] min-h-[560px] overflow-hidden lg:sticky lg:top-20 lg:min-h-0 lg:h-[calc(100dvh-8rem)] lg:max-h-[800px]"><WhatsAppOps department="Maintenance" /></Card></div>
     </div>
   </AppShell>;
 }
