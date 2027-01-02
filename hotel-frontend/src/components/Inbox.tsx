@@ -265,19 +265,19 @@ function GuestContext({
   conversation: Conversation;
   staffName: string;
   onCreateTask: () => void;
-  section?: 'all' | 'guest' | 'ai';
+  section?: 'all' | 'guest' | 'ai' | 'followups';
 }) {
   const taskIds = conversation.taskIds || [];
   const tasks = useApp((s) => s.tasks.filter((t) => (taskIds.includes(t.id) || t.conversationId === conversation.id)));
   const guest = conversation.guest || ({} as any);
   const reservation = guest.reservation || { number: "—" };
   const tags = guest.tags || [];
+  if (section === 'followups') return <div className="space-y-4"><GuestHandoffList conversationId={conversation.id} /><ReservationRequests key={conversation.id} conversationId={conversation.id} /></div>;
 
   return (
     <div className="space-y-5">
       {section !== 'ai' && <>
-      <GuestHandoffList conversationId={conversation.id} />
-      <ReservationRequests key={`requests-${conversation.id}`} conversationId={conversation.id} />
+      {section === 'all' && <><GuestHandoffList conversationId={conversation.id} /><ReservationRequests key={`requests-${conversation.id}`} conversationId={conversation.id} /></>}
       {(conversation.aiStatus === 'escalated' || conversation.aiStatus === 'human-takeover') && (
         <details className="rounded-[10px] border border-line bg-paper/70 p-3" open={conversation.escalation?.kind === 'reservation_verification' || conversation.escalation?.kind === 'pms_approval' || conversation.escalation?.kind === 'pms_review'}>
           <summary className="cursor-pointer text-[13px] font-medium">Reservation check &amp; approvals</summary>
@@ -516,7 +516,7 @@ export function Inbox({ variant, staffName, initialFilter = "All" }: { variant: 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [contextPanel, setContextPanel] = useState<'guest' | 'ai' | null>(null);
+  const [contextPanel, setContextPanel] = useState<'guest' | 'ai' | 'followups' | null>(null);
   const contextDialog = useRef<HTMLDialogElement>(null);
   const conversationWindow = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -687,11 +687,13 @@ export function Inbox({ variant, staffName, initialFilter = "All" }: { variant: 
       {selected ? (
         <section ref={conversationWindow} aria-label="Selected conversation" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-line bg-paper/40">
           <div className="shrink-0 border-b border-line bg-surface px-4 py-3">
+            {selected.guestFollowUpPending && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-attend/25 bg-attend-bg p-3 text-sm"><span>Department work or Front Office follow-up needs attention.</span><Button size="sm" variant="outline" onClick={() => setContextPanel('followups')}>Review task follow-ups</Button></div>}
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Button size="sm" variant="quiet" icon={ArrowLeft} className={variant === "manager" ? undefined : "lg:hidden"} onClick={() => { setSelectedId(null); setExpanded(false); }}>Back to conversations</Button>
               <Button size="sm" variant="quiet" icon={expanded ? Minimize2 : Maximize2} className={variant === "manager" ? "hidden" : "hidden lg:inline-flex"} aria-pressed={expanded} onClick={() => { setExpanded(!expanded); setContextPanel(null); }}>{expanded ? 'Show conversation list' : 'Expand conversation'}</Button>
               <div className="ml-auto flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" icon={UserRound} aria-haspopup="dialog" onClick={() => setContextPanel('guest')}>Guest details{selected.guestFollowUpPending || selected.reservationRequestPending ? ' ? Review needed' : ''}</Button>
+                <Button size="sm" variant="outline" icon={UserRound} aria-haspopup="dialog" onClick={() => setContextPanel('guest')}>Guest details</Button>
+                <Button size="sm" variant={selected.guestFollowUpPending || selected.reservationRequestPending ? 'primary' : 'outline'} icon={ClipboardList} aria-haspopup="dialog" onClick={() => setContextPanel('followups')}>{selected.reservationRequestPending ? 'Tasks & booking reviews' : 'Task follow-ups'}</Button>
                 <Button size="sm" variant="outline" icon={Sparkles} aria-haspopup="dialog" onClick={() => setContextPanel('ai')}>AI suggestions</Button>
               </div>
             </div>
@@ -716,7 +718,7 @@ export function Inbox({ variant, staffName, initialFilter = "All" }: { variant: 
       <dialog ref={contextDialog} aria-labelledby="conversation-context-title" onCancel={() => setContextPanel(null)} onClose={() => setContextPanel(null)} onClick={e => { if (e.target === e.currentTarget) setContextPanel(null); }} className="fixed right-auto bottom-auto m-0 max-h-none max-w-none overflow-hidden rounded-card border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/25">
         <div className="flex h-full min-h-0 flex-col">
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-4">
-            <h2 id="conversation-context-title" className="font-semibold">{contextPanel === 'ai' ? 'AI suggestions' : 'Guest details & tasks'}</h2>
+            <h2 id="conversation-context-title" className="font-semibold">{contextPanel === 'ai' ? 'AI suggestions' : contextPanel === 'followups' ? 'Task follow-ups & booking reviews' : 'Guest details'}</h2>
             <button type="button" autoFocus aria-label="Close conversation details" className="rounded-lg p-2 hover:bg-paper" onClick={() => setContextPanel(null)}><X className="size-5" /></button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-5 [overflow-wrap:anywhere]">

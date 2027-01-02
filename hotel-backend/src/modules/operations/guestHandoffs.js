@@ -57,6 +57,22 @@ async function escalate(db, row, reason) {
   await db.conversation.update({ where: { id: conv.id }, data: { aiStatus: 'escalated', escalation: JSON.stringify(existing?.kind && existing.kind !== 'guest_follow_up' ? existing : { kind: 'guest_follow_up', reason, urgency: 'High', raisedAt: new Date().toISOString(), suggested: 'Review department work, contact the guest as appropriate, and record resolution or reopen.' }) } });
 }
 
+// Clear only the escalation owned by this workflow. Never close another issue or a staff takeover.
+export async function clearFinishedGuestFollowUp(db, row, actor) {
+  if (!row.conversationId) return;
+  const where = { hotelId: row.hotelId, conversationId: row.conversationId };
+  if (await db.guestHandoff.findFirst({ where: { ...where, state: { not: 'resolved' } } })) return;
+  if (await db.task.findFirst({ where: { ...where, status: { notIn: ['Completed', 'Cancelled', 'Duplicate'] } } })) return;
+  if (await db.reservationServiceRequest.findFirst({ where: { ...where, status: { in: ['pending', 'awaiting_origin'] } } })) return;
+  const conversation = await conversationFor(db, row.hotelId, row.conversationId);
+  let escalation; try { escalation = JSON.parse(conversation.escalation || 'null'); } catch { return; }
+  if (escalation?.kind !== 'guest_follow_up' || escalation.urgency === 'Urgent') return;
+  const updated = await db.conversation.updateMany({ where: { id: conversation.id, aiStatus: conversation.aiStatus, escalation: conversation.escalation },
+    data: { escalation: null, ...(conversation.aiStatus === 'escalated' ? { aiStatus: 'ai-handling' } : {}) } });
+  if (updated.count) await db.message.create({ data: { id: `m-${randomUUID()}`, conversationId: conversation.id, author: 'system', channel: 'internal',
+    body: `Guest follow-ups completed by ${actor}. The task follow-up escalation was cleared automatically.${conversation.aiStatus === 'human-takeover' ? ' Staff takeover remains active.' : ''}`, at: new Date().toISOString() } });
+}
+
 // Call in the task-creation transaction. Explicit marking also supports phone/in-person reports.
 export async function ensureGuestHandoff(db, kind, work, actor, { force = false, conversationId } = {}) {
   const key = { hotelId: work.hotelId, workKind: kind, workId: work.id };
@@ -82,6 +98,7 @@ export async function guestWorkStatusChanged(db, kind, before, status, actor, { 
     if (kind === 'task' && (isDeskOwnedRequest(before) || (completedByFrontOffice && isFrontOfficeAssistTask(before)))) {
       const saved = await db.guestHandoff.update({ where: { id: row.id }, data: { workCompletedAt: new Date(), workCompletedBy: actor, state: 'resolved', resolvedAt: new Date(), resolvedBy: actor, resolutionNote: 'Front Office completed the request; no department handoff required.', version: { increment: 1 } } });
       await event(db, saved, actor, 'Front Office request completed', 'Front Office completed the work; no separate department handoff or guest contact is implied.');
+      await clearFinishedGuestFollowUp(db, saved, actor);
       return;
     }
     const saved = await db.guestHandoff.update({ where: { id: row.id }, data: { workCompletedAt: new Date(), workCompletedBy: actor, state: 'handoff', resolvedAt: null, resolvedBy: null, resolutionNote: null, version: { increment: 1 } } });
@@ -94,8 +111,8 @@ export async function guestWorkStatusChanged(db, kind, before, status, actor, { 
   }
 }
 
-export async function assertGuestHandoffsResolved(db, hotelId, conversationId) {
-  if (await db.guestHandoff.findFirst({ where: { hotelId, conversationId, state: { not: 'resolved' } } })) fail('Resolve the guest follow-ups before closing this conversation.', 409);
+export async function assertGuestHandoffsResolved(db, hotelId, conversationId, action = 'closing this conversation') {
+  if (await db.guestHandoff.findFirst({ where: { hotelId, conversationId, state: { not: 'resolved' } } })) fail(`Complete the open guest follow-ups before ${action}. Open Task follow-ups in the conversation.`, 409);
 }
 export async function guestReplyNeedsReview(db, hotelId, conversationId, message) {
   const open = await db.guestHandoff.findFirst({ where: { hotelId, conversationId, state: { in: ['handoff', 'reopened'] } } });
@@ -135,8 +152,8 @@ export function createGuestHandoffService({ db, broadcast = () => {} }) {
   async function act(user, id, input = {}) {
     authorize(user, true);
     const { action, note = '', version, channel } = input;
-    if (!['inform', 'contact', 'not_required', 'unreachable', 'resolve', 'resolve_no_contact', 'reopen'].includes(action) || typeof note !== 'string' || (action !== 'inform' && !note.trim()) || note.length > 2000) fail('Choose an action and record what happened');
-    if (['contact', 'unreachable'].includes(action) && !['phone', 'in_person', 'whatsapp', 'email'].includes(channel)) fail('Choose the contact channel');
+    if (!['inform', 'contact', 'not_required', 'unreachable', 'resolve', 'resolve_no_contact', 'resolve_contacted', 'reopen'].includes(action) || typeof note !== 'string' || (action !== 'inform' && !note.trim()) || note.length > 2000) fail('Choose an action and record what happened');
+    if (['contact', 'unreachable', 'resolve_contacted'].includes(action) && !['phone', 'in_person', 'whatsapp', 'email'].includes(channel)) fail('Choose the contact channel');
     const result = await db.$transaction(async tx => {
       await handoffLock(tx, user.hotelId);
       const row = await tx.guestHandoff.findFirst({ where: { id, hotelId: user.hotelId } });
@@ -152,10 +169,12 @@ export function createGuestHandoffService({ db, broadcast = () => {} }) {
       } else if (['contact', 'unreachable', 'not_required'].includes(action)) {
         if (!row.foInformedAt) fail('Acknowledge the Front Office handoff first', 409);
         data = { contactStatus: action === 'contact' ? 'contacted' : action, contactedAt: now, contactedBy: user.id, contactChannel: action === 'not_required' ? null : channel, contactNote: note.trim() };
-      } else if (action === 'resolve' || action === 'resolve_no_contact') {
-        if (work.status !== 'Completed' || !row.foInformedAt || (action === 'resolve' && !['contacted', 'not_required'].includes(row.contactStatus))) fail('Department completion, Front Office acknowledgment and guest contact or a justified exception are required', 409);
+      } else if (['resolve', 'resolve_no_contact', 'resolve_contacted'].includes(action)) {
+        if (work.status !== 'Completed' || (action === 'resolve' && (!row.foInformedAt || !['contacted', 'not_required'].includes(row.contactStatus)))) fail('Department completion, Front Office acknowledgment and guest contact or a justified exception are required', 409);
         if (await tx.operationalBlocker.findFirst({ where: { hotelId: user.hotelId, workKind: row.workKind, workId: row.workId, resolvedAt: null } })) fail('Resolve the operational blocker first', 409);
         data = { state: 'resolved', resolvedAt: now, resolvedBy: user.id, resolutionNote: note.trim(),
+          ...(!row.foInformedAt ? { foInformedAt: now, foInformedBy: user.id } : {}),
+          ...(action === 'resolve_contacted' ? { contactStatus: 'contacted', contactedAt: now, contactedBy: user.id, contactChannel: channel, contactNote: note.trim() } : {}),
           ...(action === 'resolve_no_contact' ? { contactStatus: 'not_required', contactedAt: now, contactedBy: user.id, contactChannel: null, contactNote: note.trim() } : {}) };
       } else {
         if (work.status !== 'Completed' && row.state !== 'resolved') fail('Work is already open with the department', 409);
@@ -168,8 +187,10 @@ export function createGuestHandoffService({ db, broadcast = () => {} }) {
         data = { ...reset, state: 'reopened', cycle: { increment: 1 } };
       }
       const saved = await tx.guestHandoff.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
-      await event(tx, saved, user.id, { inform: 'Front Office informed', contact: 'Guest contacted', unreachable: 'Guest contact attempted; no response', not_required: 'Guest contact not required', resolve: 'Guest issue resolved', resolve_no_contact: 'Guest issue resolved; guest contact not required', reopen: 'Guest issue reopened; returned to department' }[action], note.trim() || 'Front Office acknowledged department completion.', action === 'reopen' ? { previous: row, previousWork: work } : { channel: ['contact', 'unreachable'].includes(action) ? channel : null });
+      if (data.state === 'resolved' && !row.foInformedAt) await event(tx, saved, user.id, 'Front Office informed', 'Front Office acknowledged completed work while recording the final outcome.');
+      await event(tx, saved, user.id, { inform: 'Front Office informed', contact: 'Guest contacted', unreachable: 'Guest contact attempted; no response', not_required: 'Guest contact not required', resolve: 'Guest issue resolved', resolve_no_contact: 'Guest issue resolved; guest contact not required', resolve_contacted: 'Guest issue resolved; guest contact recorded', reopen: 'Guest issue reopened; returned to department' }[action], note.trim() || 'Front Office acknowledged department completion.', action === 'reopen' ? { previous: row, previousWork: work } : { channel: ['contact', 'unreachable', 'resolve_contacted'].includes(action) ? channel : null });
       if (action === 'reopen') await escalate(tx, saved, 'Guest reports the problem continues; department work reopened');
+      if (data.state === 'resolved') await clearFinishedGuestFollowUp(tx, saved, user.id);
       return saved;
     }, { timeout: 30000 });
     publish(user.hotelId); return result;

@@ -124,3 +124,43 @@ test('manual issues and housekeeping reports support handoff; scoped HTTP action
     assert.equal(manual.foInformedAt, null); assert.equal(manual.contactStatus, 'pending');
   } finally { if (server) await new Promise(resolve => server.close(resolve)); await db.$disconnect(); }
 });
+
+test('final follow-up clears only its own escalation; combined review is atomic and keeps other work visible', { skip: !enabled, timeout: 180000 }, async () => {
+  const db = new PrismaClient(), user = { hotelId: 'handoff-clear', id: 'desk', role: 'front-office' };
+  const service = createGuestHandoffService({ db });
+  try {
+    await db.hotel.create({ data: hotel(user.hotelId) });
+    async function setup(id) {
+      await conversation(db, user.hotelId, id);
+      await createGuestTask(db, { data: { id: `${id}-task`, hotelId: user.hotelId, conversationId: id, title: 'Deliver towels', department: 'Housekeeping', room: '203', status: 'Completed', completedAt: new Date(), createdAt: new Date().toISOString() } });
+      return db.guestHandoff.findFirst({ where: { hotelId: user.hotelId, conversationId: id } });
+    }
+    const first = await setup('clear-last');
+    await createGuestTask(db, { data: { id: 'clear-last-second', hotelId: user.hotelId, conversationId: 'clear-last', title: 'Deliver pillow', department: 'Housekeeping', status: 'Completed', completedAt: new Date(), createdAt: new Date().toISOString() } });
+    await service.act(user, first.id, { action: 'resolve_no_contact', version: first.version, note: 'Towels delivered, no further contact needed.' });
+    assert.equal((await db.conversation.findUnique({ where: { id: 'clear-last' } })).aiStatus, 'escalated');
+    const second = await db.guestHandoff.findFirst({ where: { hotelId: user.hotelId, workId: 'clear-last-second' } });
+    const saved = await service.act(user, second.id, { action: 'resolve_contacted', channel: 'in_person', version: second.version, note: 'Guest confirmed pillow delivery.' });
+    assert(saved.foInformedAt); assert.equal(saved.contactStatus, 'contacted');
+    let c = await db.conversation.findUnique({ where: { id: 'clear-last' } });
+    assert.equal(c.aiStatus, 'ai-handling'); assert.equal(c.escalation, null);
+    assert.equal(await db.message.count({ where: { conversationId: c.id, author: { in: ['ai', 'staff'] } } }), 0, 'review never sends or invents guest contact messages');
+    await assert.rejects(service.act(user, saved.id, { action: 'resolve_contacted', channel: 'phone', version: second.version, note: 'Duplicate submission' }), /changed/);
+    await service.act(user, saved.id, { action: 'reopen', version: saved.version, note: 'Guest now needs another visit' });
+    assert.equal((await db.conversation.findUnique({ where: { id: c.id } })).aiStatus, 'escalated');
+
+    for (const reason of ['staff', 'other-escalation', 'urgent', 'booking', 'open-task']) {
+      const id = `clear-${reason}`, row = await setup(id);
+      if (reason === 'staff') await db.conversation.update({ where: { id }, data: { aiStatus: 'human-takeover' } });
+      if (reason === 'other-escalation') await db.conversation.update({ where: { id }, data: { escalation: JSON.stringify({ kind: 'complaint', reason: 'Unresolved complaint' }) } });
+      if (reason === 'urgent') await db.conversation.update({ where: { id }, data: { escalation: JSON.stringify({ kind: 'guest_follow_up', urgency: 'Urgent', reason: 'Urgent safety report requires separate review' }) } });
+      if (reason === 'booking') await db.reservationServiceRequest.create({ data: { hotelId: user.hotelId, conversationId: id, kind: 'late_checkout', requestText: 'Needs review' } });
+      if (reason === 'open-task') await db.task.create({ data: { id: `${id}-other`, hotelId: user.hotelId, conversationId: id, department: 'Billing', title: 'Billing review', createdAt: new Date().toISOString() } });
+      await service.act(user, row.id, { action: 'resolve_no_contact', version: row.version, note: 'Routine delivery completed; no further contact needed.' });
+      c = await db.conversation.findUnique({ where: { id } });
+      if (reason === 'staff') { assert.equal(c.aiStatus, 'human-takeover'); assert.equal(c.escalation, null); }
+      else { assert.equal(c.aiStatus, 'escalated'); assert(c.escalation); }
+      if (reason === 'other-escalation') assert.equal(JSON.parse(c.escalation).kind, 'complaint');
+    }
+  } finally { await db.$disconnect(); }
+});

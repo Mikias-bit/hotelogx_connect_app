@@ -409,7 +409,7 @@ export const toggleTakeover = async (req, res, next) => {
 
     const updated = await prisma.$transaction(async tx => {
       await handoffLock(tx, hotelId);
-      if (newStatus === 'ai-handling') { await assertReservationRequestsReviewed(tx, hotelId, id); await assertGuestHandoffsResolved(tx, hotelId, id); }
+      if (newStatus === 'ai-handling') { await assertReservationRequestsReviewed(tx, hotelId, id); await assertGuestHandoffsResolved(tx, hotelId, id, 'returning this conversation to AI'); }
       return tx.conversation.update({ where: { id }, data: { aiStatus: newStatus } });
     }, { timeout: 30000 });
 

@@ -90,9 +90,12 @@ test('one reason records the contact exception and resolves the follow-up in a s
   assert.match(f.history[0].action, /resolved; guest contact not required/);
 });
 
-test('combined resolution preserves required acknowledgment, completion, blocker and concurrency checks', async () => {
+test('combined review records acknowledgment and preserves completion, blocker and concurrency checks', async () => {
   const input = { action: 'resolve_no_contact', note: 'Delivery completed', version: 0 };
-  await assert.rejects(completedHandoff().service.act(desk, 'handoff', input), /acknowledgment/);
+  const f = completedHandoff();
+  const resolved = await f.service.act(desk, 'handoff', input);
+  assert.equal(resolved.state, 'resolved'); assert.equal(resolved.foInformedBy, 'desk'); assert(resolved.foInformedAt);
+  assert.equal(f.history.length, 2);
   await assert.rejects(completedHandoff({ foInformedAt: new Date() }, 'In Progress').service.act(desk, 'handoff', input), /completion/);
   await assert.rejects(completedHandoff({ foInformedAt: new Date() }, 'Completed', true).service.act(desk, 'handoff', input), /blocker/);
   await assert.rejects(completedHandoff({ version: 1 }).service.act(desk, 'handoff', input), /changed/);
@@ -100,4 +103,12 @@ test('combined resolution preserves required acknowledgment, completion, blocker
   await assert.rejects(completedHandoff().service.act(desk, 'handoff', { ...input, note: ' ' }), /record what happened/);
   await assert.rejects(completedHandoff().service.act({ ...desk, role: 'housekeeping' }, 'handoff', input), { status: 403 });
   await assert.rejects(completedHandoff().service.act({ ...desk, hotelId: 'other' }, 'handoff', input), { status: 404 });
+});
+
+test('one-step contacted outcome records a real contact channel and reviewer', async () => {
+  const f = completedHandoff();
+  await assert.rejects(f.service.act(desk, 'handoff', { action: 'resolve_contacted', note: 'Guest confirmed delivery', version: 0 }), /channel/);
+  const row = await f.service.act(desk, 'handoff', { action: 'resolve_contacted', note: 'Guest confirmed delivery', channel: 'in_person', version: 0 });
+  assert.equal(row.state, 'resolved'); assert.equal(row.contactStatus, 'contacted'); assert.equal(row.contactChannel, 'in_person');
+  assert.equal(row.foInformedBy, 'desk'); assert.equal(f.history.length, 2);
 });

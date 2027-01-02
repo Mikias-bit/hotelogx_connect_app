@@ -18,15 +18,15 @@ Apply migration `20261211000000_front_office_task_assistance`, regenerate Prisma
 
 1. Guest messages that create housekeeping or maintenance tasks automatically open a linked guest follow-up. For phone/in-person problems, select **Guest-reported problem: require Front Office follow-up** when creating a task. Existing work can be marked using **Guest-reported problem → Track guest follow-up** in the task list or maintenance work view.
 2. The department completes its own work using its existing dashboard or WhatsApp buttons. The work remains Completed while its guest outcome remains open. The handoff is recorded in Neon and the task/issue history; linked conversations receive an internal audit note and enter the existing escalation queue.
-3. In **Tasks → Guest follow-ups**, or the existing conversation sidebar, Front Office selects **Acknowledge Front Office handoff**. This records who received the department report and when. System notification/visibility alone does not count as acknowledgment.
-4. Front Office uses the conversation composer, telephone or an in-person visit to contact the guest. Then select **Record guest contacted** with the channel and outcome. These forms record contact that actually happened; they do not send a message. **Record contact attempt** means no response and leaves the issue open. **Contact not required** needs a reason, such as an explicit guest request not to be disturbed.
-5. **Confirm issue resolved** requires department completion, Front Office acknowledgment, and successful contact or a justified contact exception. Record what confirms resolution. An unanswered attempt cannot resolve the issue.
+3. Open **Task follow-ups** in the conversation toolbar or the **Review task follow-ups** prompt. The same cards are available from the task pages; they are no longer hidden under Guest details.
+4. Select **Complete follow-up**, choose either contact already made or no further contact needed, and record the outcome/reason. This acknowledges department completion and records the final review in one transaction. Contacted outcomes require the actual channel; these controls never send a guest message. **Acknowledge only** and contact attempts remain available when the outcome is not yet resolved.
+5. Resolving the last follow-up automatically clears its `guest_follow_up` escalation if no other linked tasks, reservation reviews, unrelated escalation or urgent safety review remains. An escalated conversation returns to AI handling, without sending a message. Explicit staff takeover stays active. No separate conversation Resolve click is needed to remove the task escalation; closing the whole conversation remains a separate optional action. Existing historical follow-ups are not retroactively changed.
 6. If the problem continues, use **Guest says problem continues / reopen**. The same work item returns to the department for reassignment. It does not silently assign an off-shift worker. A new work cycle resets current acknowledgment/contact fields while preserving all earlier completion, assignment and contact details in audit history.
 
 ## Where staff see it
 
 - Existing Front Office/manager task pages: a collapsible **Guest follow-ups** list with its open count; individual task rows also expose their handoff.
-- Existing conversation sidebar: all linked follow-ups, including resolved history.
+- Conversation toolbar and contextual prompt: **Task follow-ups**, with linked work, booking reviews and resolved history. **Guest details** remains for guest information.
 - Existing **Escalated** view: linked conversations plus a collapsible list for guest issues without a conversation.
 - Existing dashboard escalation tiles: existing conversation counts plus outstanding Front Office handoffs without a linked conversation. The tiles open the existing escalation view. No new dashboard panels are added.
 - Department work views: staff can read the handoff and its outcome. Only Front Office and managers may acknowledge contact, resolve or reopen the guest issue.
@@ -70,3 +70,5 @@ npm.cmd run test:operations:database
 ```
 
 Database tests use disposable schemas and mocked WhatsApp sends. They cover separate stages, failed contact, reopening, old buttons, tenant isolation, concurrent edits, HTTP permissions, conversation-close/takeover guards and AI routing. They do not send real guest messages or migrate the application's public schema.
+
+The streamlined review update requires backend and frontend deployment only; no new migration or engine deployment. `resolve_no_contact` now records acknowledgment when missing; `resolve_contacted` records acknowledgment, contact channel and resolution together. Both retain completion, blocker, role, tenant and optimistic-version checks.
